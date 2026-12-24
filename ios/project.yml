@@ -160,18 +160,18 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Usa el Bluetooth para encontrar tu DJI Osmo Pocket y enlazarse con ella."
         # OpenCineApple's external capture source (UVCVideoSource) is linked into the binary, so the
-        # key must exist, but OpenPocketCine never starts a capture session and never asks for it.
-        INFOPLIST_KEY_NSCameraUsageDescription: "No usa la cámara de este aparato. La imagen llega de tu cámara DJI por wifi."
+        # key must exist. HRF Director also films with this device's camera (Director/PhoneCameraEngine).
+        INFOPLIST_KEY_NSCameraUsageDescription: "Usa la cámara de este aparato cuando eliges grabar con él."
         INFOPLIST_KEY_NSMotionUsageDescription: "Usa el movimiento del aparato o de los AirPods para mover la cámara, si lo activas."
         # Live streaming (OpenCineStreamingApple) sends the microphone's sound with the picture.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Usa el micrófono para las órdenes de voz y los directos que tú inicies."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Graba el sonido de tus vídeos, y sirve para las órdenes de voz y los directos que tú inicies."
         # iOS names the current Wi-Fi only to apps with precise location (Add setup › Wi-Fi).
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Usa la ubicación solo para saber en qué wifi estás. No se guarda ni se comparte."
         # The Mac module offers the Mac's Wi-Fi as the network new cameras join.
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription[sdk=macosx*]": "Usa la ubicación solo para saber en qué wifi estás. No se guarda ni se comparte."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Se conecta a las cámaras por wifi para recibir la imagen y manejarlas, y puede compartirla con otros aparatos cercanos."
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Guarda en Fotos los vídeos que elijas."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Guarda en Fotos los vídeos que grabas o eliges."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         INFOPLIST_FILE: OpenPocketCine/Info-Frameio.plist
     configFiles:

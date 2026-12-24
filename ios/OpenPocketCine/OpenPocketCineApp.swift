@@ -51,10 +51,18 @@ struct OpenPocketCineApp: App {
             } else if MultiviewUIReview.isActive {
                 MultiviewUIReviewRoot()
             } else {
-                AppRoot()
+                start
             }
         #else
+            start
+        #endif
+    }
+
+    @ViewBuilder private var start: some View {
+        #if targetEnvironment(macCatalyst)
             AppRoot()
+        #else
+            DirectorRoot()
         #endif
     }
 }

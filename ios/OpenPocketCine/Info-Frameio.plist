@@ -48,10 +48,11 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Usa el movimiento del aparato o de los AirPods para mover la cámara, si lo activas.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Usa el micrófono para las órdenes de voz y los directos que tú inicies.</string>
+	<string>Graba el sonido de tus vídeos, y sirve para las órdenes de voz y los directos que tú inicies.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_opc-mon._tcp</string>
+		<string>_hrfcam._tcp</string>
 	</array>
 	<key>UIStatusBarHidden</key>
 	<true/>
