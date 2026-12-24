@@ -1,0 +1,33 @@
+# Fabrica la app (.ipa sin firmar) en Codemagic. Alternativa a GitHub Actions.
+workflows:
+  ipad:
+    name: Fabricar la app
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Preparar
+        script: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          scripts/checkout-opencine.sh
+          git -C ../OpenCine apply "$PWD/hector/opencine.patch"
+          cd ios && xcodegen generate
+      - name: Compilar sin firmar
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/OpenPocketCine.xcodeproj -scheme OpenPocketCine -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 || true
+          grep -E "error:|BUILD" build.log | sort -u | head -100 || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Empaquetar
+        script: |
+          set -euo pipefail
+          mkdir -p Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/OpenPocketCine.app Payload/
+          zip -qry HectorPocket4PCine.ipa Payload
+    artifacts:
+      - HectorPocket4PCine.ipa
+      - build.log
