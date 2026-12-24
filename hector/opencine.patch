@@ -1,0 +1,57 @@
+diff --git a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
+index 429349e..dc5d81a 100644
+--- a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
++++ b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
+@@ -22,6 +22,9 @@ public enum DjiAppleWiFiJoiner {
+         case stillOnOtherBody(String)
+         /// Personal Hotspot is hosting, so iOS never takes a camera AP address.
+         case personalHotspot
++        /// This build has no Hotspot Configuration permission (free Apple signing): the operator
++        /// joins by hand in Settings, then connects again.
++        case manualJoin(ssid: String, passphrase: String)
+         public var errorDescription: String? {
+             switch self {
+             case .failed(let s):
+@@ -32,6 +35,8 @@ public enum DjiAppleWiFiJoiner {
+                 "camera Wi-Fi joined but 192.168.2.x never appeared. \(CameraSoftAPSwitch.frequencyHint)"
+             case .stillOnOtherBody(let ssid):
+                 "couldn't switch from \(ssid) \u{2014} tap Connect again"
++            case .manualJoin(let ssid, let passphrase):
++                "Entra tú en el wifi de la cámara: abre Ajustes > Wi-Fi, elige \(ssid) y escribe la clave \(passphrase). Después vuelve aquí y pulsa Conectar."
+             case .personalHotspot: "Turn off Personal Hotspot, then try again. While it is on, this iPhone cannot join the camera Wi-Fi."
+             }
+         }
+@@ -41,6 +46,7 @@ public enum DjiAppleWiFiJoiner {
+         /// Hotspot is known to leave the saved credentials valid.
+         public static func rejectsCredentials(_ error: Error) -> Bool {
+             if case JoinError.personalHotspot = error { return false }
++            if case JoinError.manualJoin = error { return false }
+             return true
+         }
+     }
+@@ -130,6 +136,12 @@ public enum DjiAppleWiFiJoiner {
+             host.journal("wifi: already on \(ssid) with a camera address, no apply")
+             return
+         }
++        // Joined by hand: without the Wi-Fi permissions iOS hides the network name, but the camera
++        // address is there. Only when no other saved camera could own that address.
++        if (joined ?? "").isEmpty, kick.isEmpty, isCameraPathReady() {
++            host.journal("wifi: camera address present and network name hidden, using manual join")
++            return
++        }
+         leave(ssids: Array(kick), mutations: mutations)
+         await leaveOtherOsmoSoftAPs(except: ssid, host: host, mutations: mutations)
+ 
+@@ -178,6 +190,12 @@ public enum DjiAppleWiFiJoiner {
+             } catch let refusal as CameraHotspotJoinRefusal where !refusal.retryMayJoin {
+                 // A decline or a wrong name or key: asking again would only repeat it.
+                 throw refusal
++            } catch let refusal as CameraHotspotJoinRefusal
++                where attempt >= 2
++                && [.internalError, .systemDenied, .userUnauthorized, .systemConfiguration].contains(refusal.reason)
++            {
++                host.journal("wifi: automatic join unavailable, asking for a manual join")
++                throw JoinError.manualJoin(ssid: ssid, passphrase: passphrase)
+             } catch JoinError.timedOut {
+                 // iOS has not answered: "Wants to Join" may still be up. The next apply of this
+                 // network waits for that answer (CameraHotspotSystem).
