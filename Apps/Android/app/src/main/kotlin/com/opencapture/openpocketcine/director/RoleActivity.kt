@@ -72,10 +72,13 @@ class RoleActivity : ComponentActivity() {
                         open(PhoneCameraActivity::class.java)
                     }
                     BrandMark()
+                    Text("Versión ${version()}", color = Color.Gray, fontSize = 13.sp)
                 }
             }
         }
     }
+
+    private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
 
     private fun open(target: Class<*>) {
         startActivity(Intent(this, target))

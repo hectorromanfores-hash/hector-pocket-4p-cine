@@ -34,6 +34,8 @@
         var watch: () -> Void
         var film: () -> Void
 
+        private static let version =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
         var body: some View {
@@ -45,6 +47,7 @@
                     choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
                     choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
                     BrandMark().padding(.top, 10)
+                    Text("Versión \(Self.version)").font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: 520)
                 .padding(24)
