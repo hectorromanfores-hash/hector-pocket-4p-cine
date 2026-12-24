@@ -1,5 +1,5 @@
 name: Fabricar la app
-# Hace la app para iPad/iPhone (.ipa sin firmar) y para Android (.apk). Lanzar a mano en la pestaña Actions.
+# Hace la app para iPad/iPhone (.ipa sin firmar). Lanzar a mano en la pestaña Actions.
 on:
   workflow_dispatch:
 permissions:
@@ -43,31 +43,3 @@ jobs:
           path: |
             HectorPocket4PCine.ipa
             build.log
-  android:
-    name: Android
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: scripts/checkout-opencine.sh
-      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1.6.0
-        with:
-          ndk-version: r27c
-          link-to-sdk: true
-      - run: ./scripts/ci-install-swift-android.sh
-      - name: Compilar
-        working-directory: Apps/Android
-        env:
-          SWIFT_ANDROID_SDK_ID: swift-6.3.3-RELEASE_android
-        run: ./gradlew :app:assemblePerf
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HectorPocket4PCine-Android
-          path: Apps/Android/app/build/outputs/apk/perf/*.apk
