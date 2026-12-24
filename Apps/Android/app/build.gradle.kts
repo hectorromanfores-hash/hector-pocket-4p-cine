@@ -325,6 +325,12 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.okhttp)
+    // This phone's own camera, when it films for the director (director/PhoneCamera).
+    val camerax = "1.5.1"
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-video:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
     implementation(libs.mlkit.face.detection)
     // The shared reporting adapter: appkit's reporting sink, transport and problem report upload on
     // the Sentry SDK (sentry-android comes with it, at the version OpenCine pins).

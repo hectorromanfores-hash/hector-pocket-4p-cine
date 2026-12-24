@@ -42,3 +42,9 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Director para PC + Pocket 4P real: imagen y mando EasySMX X15 por Bluetooth funcionan.
 - Dron Mini 4 Pro + RC 2 → RTMP al PC por el wifi de casa: funciona, «apenas tiene retardo». 720P, Fluido, clave vacía. DJI Fly avisa de que necesita un micrófono externo en el mando.
 - Repetir en iPad el mismo receptor RTMP (puerto 1935, ruta live/dron) y la misma pantalla partida (tocar = grande).
+
+## Estado (24 dic, tarde)
+- iOS 1.2: `ios/OpenPocketCine/Director/` (elegir papel, cámara del teléfono con foto/vídeo y todos los ajustes, enlace `_hrfcam._tcp`). Falta: que el iPad reciba teléfonos y dron (mesa de 4) y «Tomo yo la cámara».
+- Android 1.2: `Apps/Android/app/src/main/kotlin/.../director/`, mismo enlace. Se fabrica con `android.yml` y se firma fuera.
+- PC: Director con dron (RTMP), hasta 3 teléfonos (`client/phones.py`), seguimiento 02/A6 y todos los ajustes.
+- Enlace v1: 4 bytes de longitud, 1 de tipo (1 hola, 2 estado con `options`, 3 vídeo H.264 Annex B, 0x10 orden, 0x11 te están viendo).

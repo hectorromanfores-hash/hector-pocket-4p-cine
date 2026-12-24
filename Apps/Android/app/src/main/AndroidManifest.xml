@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Asked when the operator starts live streaming or arms Voice. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Asked when this phone films for the director (director/PhoneCameraActivity). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Android 15+: drop the HDR panel boost while the screen is being recorded. -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
@@ -58,16 +61,28 @@
         android:theme="@style/Theme.OpenPocketCine"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".MainActivity"
+            android:name=".director.RoleActivity"
             android:exported="true"
-            android:launchMode="singleTop"
             android:theme="@style/Theme.OpenPocketCine.Starting"
-            android:screenOrientation="user"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
+            android:screenOrientation="user">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <activity
+            android:name=".director.PhoneCameraActivity"
+            android:exported="false"
+            android:theme="@style/Theme.OpenPocketCine"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.OpenPocketCine.Starting"
+            android:screenOrientation="user"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"
