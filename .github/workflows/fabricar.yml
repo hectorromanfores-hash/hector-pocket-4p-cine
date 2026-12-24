@@ -2,16 +2,20 @@ name: Fabricar la app
 # Hace la app para iPad/iPhone (.ipa sin firmar). Lanzar a mano en la pestaña Actions.
 on:
   workflow_dispatch:
+    inputs:
+      intento:
+        description: Número de intento (se rellena solo)
+        default: "1"
 permissions:
   contents: read
 jobs:
   ipad:
     name: iPad y iPhone
-    # Dos grupos de Macs distintos: basta con que uno esté libre.
+    # Tres grupos de Macs distintos: basta con que uno esté libre.
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-15-intel]
+        mac: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -48,3 +52,25 @@ jobs:
           path: |
             HectorPocket4PCine.ipa
             build.log
+
+  # Si GitHub no tenía ningún Mac libre (ningún trabajo llegó a empezar), lo vuelve a pedir.
+  # Máximo 12 intentos. Si hubo un error real de compilación, NO repite.
+  reintentar:
+    needs: ipad
+    if: ${{ always() && needs.ipad.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          INTENTO: ${{ inputs.intento }}
+        run: |
+          set -euo pipefail
+          empezados=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name | startswith("iPad")) | select((.steps | length) > 0)] | length')
+          echo "Macs que empezaron: $empezados. Intento: $INTENTO"
+          if [ "$empezados" -eq 0 ] && [ "$INTENTO" -lt 12 ]; then
+            gh workflow run fabricar.yml --repo "$REPO" --ref main -f intento=$((INTENTO + 1))
+          fi
