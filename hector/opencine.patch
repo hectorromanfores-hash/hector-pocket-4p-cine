@@ -1,3 +1,31 @@
+diff --git a/Sources/OpenCineApple/SharedWiFiPath.swift b/Sources/OpenCineApple/SharedWiFiPath.swift
+index a998d45..2feca7e 100644
+--- a/Sources/OpenCineApple/SharedWiFiPath.swift
++++ b/Sources/OpenCineApple/SharedWiFiPath.swift
+@@ -55,6 +55,7 @@ public final class SharedWiFiPath: StationHostPath {
+                     ? NEHotspotConfiguration(ssid: ssid)
+                     : NEHotspotConfiguration(ssid: ssid, passphrase: network.password, isWEP: false)
+                 config.joinOnce = false
++                do {
+                 try await withCheckedThrowingContinuation {
+                     (continuation: CheckedContinuation<Void, Error>) in
+                     NEHotspotConfigurationManager.shared.apply(config) { error in
+@@ -68,6 +69,15 @@ public final class SharedWiFiPath: StationHostPath {
+                         }
+                     }
+                 }
++                } catch {
++                    // Free Apple signing has no Hotspot Configuration permission and hides the
++                    // network's name: the operator already chose this Wi-Fi in Settings.
++                    let denied = (error as NSError).code == NEHotspotConfigurationError.userDenied.rawValue
++                    if !denied, await Self.currentSSID() == nil, let own = address(hotspot: false) {
++                        return own
++                    }
++                    throw error
++                }
+             }
+             // iOS applied the join. It names the network only with location permission (or for
+             // networks this app configured); an unnamed Wi-Fi address is accepted too.
 diff --git a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
 index 429349e..dc5d81a 100644
 --- a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift

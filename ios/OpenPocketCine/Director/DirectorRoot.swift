@@ -18,7 +18,7 @@
             if saved == DeviceRole.phoneCamera.rawValue {
                 PhoneCameraScreen { saved = "" }
             } else if directing {
-                AppRoot()
+                AppRoot(makeModel: { PocketApp.model })
             } else if wall {
                 WallScreen { wall = false }
             } else {
@@ -41,8 +41,8 @@
                 VStack(spacing: 18) {
                     Text("HRF Director").font(.largeTitle.bold())
                     Text("¿Qué vas a hacer con este \(device)?").font(.title3).foregroundStyle(.secondary)
-                    choice("Manejar la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
-                    choice("Mesa de cámaras", "Ver a la vez el dron y los móviles", "square.grid.2x2.fill", watch)
+                    choice("Dirigir", "Dirigir la Pocket, el dron y los móviles a la vez", "square.grid.2x2.fill", watch)
+                    choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
                     choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
                 }
                 .frame(maxWidth: 520)

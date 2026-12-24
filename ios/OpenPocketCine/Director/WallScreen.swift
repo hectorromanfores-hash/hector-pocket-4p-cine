@@ -1,5 +1,7 @@
 #if !targetEnvironment(macCatalyst)
     import AVFoundation
+    import MonitorUI
+    import OpenCineAppKit
     import SwiftUI
     import UIKit
 
@@ -12,6 +14,8 @@
             }
         }
         @Published var big: String?
+        @Published private(set) var pocket: WallPocket?
+        @Published private(set) var leaving = false
         let drone = WallDrone()
         private let server = WallPhones()
 
@@ -31,6 +35,27 @@
             UIApplication.shared.isIdleTimerDisabled = true
             server.start()
             if droneOn { drone.start() }
+            if pocket == nil, WallPocket.remembered { usePocket() }
+        }
+
+        @discardableResult func usePocket() -> WallPocket {
+            if let pocket { return pocket }
+            let made = WallPocket()
+            pocket = made
+            made.start()
+            return made
+        }
+
+        /// The Pocket goes back to its own Wi-Fi before the wall closes.
+        func close(then leave: @escaping () -> Void) {
+            guard !leaving else { return }
+            leaving = true
+            Task {
+                await pocket?.close()
+                pocket = nil
+                leaving = false
+                leave()
+            }
         }
 
         func stop() {
@@ -41,23 +66,27 @@
 
         func tick() {
             sources.forEach { $0.checkLive() }
+            pocket?.tick()
             objectWillChange.send()
         }
 
-        var anyRecording: Bool { phones.contains(where: \.recording) }
+        var pocketShown: Bool { pocket?.present ?? false }
+        var anyRecording: Bool { phones.contains(where: \.recording) || pocket?.recording == true }
 
         func recordAll() {
             let on = !anyRecording
             phones.forEach { $0.command?(["cmd": "record", "on": on]) }
+            pocket?.record(on)
         }
     }
 
-    /// The phones and the drone at once. Touch one to see it large and change its settings.
+    /// The Pocket, the drone and the phones at once. Touch one to see it large with its settings.
     struct WallScreen: View {
         var leave: () -> Void
         @StateObject private var model = WallModel()
         @Environment(\.scenePhase) private var scenePhase
         @State private var help = false
+        @State private var addingPocket = false
         private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
         var body: some View {
@@ -76,8 +105,19 @@
             .onDisappear { model.stop() }
             .onReceive(tick) { _ in model.tick() }
             .onChange(of: scenePhase) { _, phase in
+                model.pocket?.session.setApplicationActive(phase == .active)
                 if phase == .active { model.start() } else if phase == .background { model.stop() }
             }
+            .overlay {
+                if model.leaving {
+                    ProgressView("Devolviendo la Pocket a su wifi…").padding(24)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            .sheet(isPresented: $addingPocket) {
+                if let pocket = model.pocket { WallPocketSheet(pocket: pocket) { addingPocket = false } }
+            }
+            .background { if let pocket = model.pocket { WallPocketMonitor(pocket: pocket) } }
             .alert("Añadir un móvil", isPresented: $help) {
                 Button("Entendido", role: .cancel) {}
             } message: {
@@ -87,11 +127,19 @@
 
         private var bar: some View {
             HStack(spacing: 10) {
-                Button("Inicio", action: leave)
+                Button("Inicio") { model.close(then: leave) }.disabled(model.leaving)
                 Spacer(minLength: 0)
+                if model.pocketShown {
+                    Button("Quitar Pocket") { model.pocket?.remove() }
+                } else {
+                    Button("Añadir Pocket") {
+                        model.usePocket()
+                        addingPocket = true
+                    }
+                }
                 Button(model.droneOn ? "Quitar dron" : "Ver dron") { model.droneOn.toggle() }
                 Button("Añadir móvil") { help = true }
-                if !model.phones.isEmpty {
+                if !model.phones.isEmpty || model.pocketShown {
                     Button(model.anyRecording ? "Parar todo" : "Grabar todo") { model.recordAll() }
                         .tint(model.anyRecording ? PhoneStyle.rec : PhoneStyle.amber)
                 }
@@ -104,27 +152,49 @@
 
         @ViewBuilder private func content(_ size: CGSize) -> some View {
             let shown = model.sources.filter { model.big == nil || $0.id == model.big }
-            if shown.isEmpty {
+            let pocket = model.big == nil && model.pocketShown ? model.pocket : nil
+            let count = shown.count + (pocket == nil ? 0 : 1)
+            if count == 0 {
                 VStack(spacing: 10) {
                     Text("Esperando a las cámaras").font(.title2.bold())
-                    Text("Pulsa «Ver dron» o «Añadir móvil».").foregroundStyle(.secondary)
+                    Text("Pulsa «Añadir Pocket», «Ver dron» o «Añadir móvil».").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let columns = shown.count == 1 ? 1 : (size.width > size.height || shown.count > 3 ? 2 : 1)
-                let rows = (shown.count + columns - 1) / columns
+                let columns = count == 1 ? 1 : (size.width > size.height || count > 3 ? 2 : 1)
+                let rows = (count + columns - 1) / columns
                 VStack(spacing: 3) {
                     ForEach(0..<rows, id: \.self) { row in
                         HStack(spacing: 3) {
-                            ForEach(shown[(row * columns)..<min(shown.count, (row + 1) * columns)]) { source in
-                                WallTile(source: source, large: model.big != nil) {
-                                    if model.sources.count > 1 || source.isPhone { model.big = source.id }
+                            ForEach((row * columns)..<min(count, (row + 1) * columns), id: \.self) { place in
+                                if let pocket, place == 0 {
+                                    WallPocketTile(pocket: pocket)
+                                } else {
+                                    let source = shown[place - (pocket == nil ? 0 : 1)]
+                                    WallTile(source: source, large: model.big != nil) {
+                                        if count > 1 || source.isPhone { model.big = source.id }
+                                    }
+                                    .id(source.id)
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// The Pocket's complete monitor over the wall: gimbal, gamepad, follow and every setting.
+    private struct WallPocketMonitor: View {
+        @ObservedObject var pocket: WallPocket
+
+        var body: some View {
+            Color.clear
+                .fullScreenCover(isPresented: $pocket.live, onDismiss: { pocket.session.coordinator.closeLiveView() }) {
+                    pocket.session.liveView(slot: WallPocket.slot) { pocket.live = false }
+                        .environment(\.font, MonitorTheme.font(16))
+                        .preferredColorScheme(.dark)
+                }
         }
     }
 
