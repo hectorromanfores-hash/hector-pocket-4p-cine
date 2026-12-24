@@ -158,6 +158,7 @@
                 VStack(spacing: 10) {
                     Text("Esperando a las cámaras").font(.title2.bold())
                     Text("Pulsa «Añadir Pocket», «Ver dron» o «Añadir móvil».").foregroundStyle(.secondary)
+                    BrandMark(width: 220).padding(.top, 14)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

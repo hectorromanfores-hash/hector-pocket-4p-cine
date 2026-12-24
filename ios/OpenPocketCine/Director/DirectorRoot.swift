@@ -44,6 +44,7 @@
                     choice("Dirigir", "Dirigir la Pocket, el dron y los móviles a la vez", "square.grid.2x2.fill", watch)
                     choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
                     choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
+                    BrandMark().padding(.top, 10)
                 }
                 .frame(maxWidth: 520)
                 .padding(24)

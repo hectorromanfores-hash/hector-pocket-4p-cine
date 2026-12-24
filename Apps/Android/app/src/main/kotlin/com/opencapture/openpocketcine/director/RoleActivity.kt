@@ -2,7 +2,10 @@ package com.opencapture.openpocketcine.director
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Bundle
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -11,10 +14,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,8 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.opencapture.openpocketcine.MainActivity
+import com.opencapture.openpocketcine.R
 
 /** What this device does on set. A phone that films opens straight on its camera. */
 internal object DeviceRole {
@@ -64,6 +71,7 @@ class RoleActivity : ComponentActivity() {
                         DeviceRole.setFilms(this@RoleActivity, true)
                         open(PhoneCameraActivity::class.java)
                     }
+                    BrandMark()
                 }
             }
         }
@@ -73,6 +81,23 @@ class RoleActivity : ComponentActivity() {
         startActivity(Intent(this, target))
         finish()
     }
+}
+
+/** HRF Tech Studio's animated seal, on its own light plate. */
+@Composable
+private fun BrandMark() {
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                contentDescription = "HRF Tech Studio. Drones, 3D y apps"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val seal = ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, R.raw.hrf_tech_studio))
+                setImageDrawable(seal)
+                (seal as? AnimatedImageDrawable)?.start()
+            }
+        },
+        modifier = Modifier.width(260.dp).aspectRatio(498f / 135f).clip(RoundedCornerShape(14.dp)).background(Color.White),
+    )
 }
 
 @Composable
