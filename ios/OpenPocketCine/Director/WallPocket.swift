@@ -88,6 +88,7 @@
 
     struct WallPocketTile: View {
         @ObservedObject var pocket: WallPocket
+        @State private var welcome = false
 
         var body: some View {
             let tile = pocket.tile
@@ -95,6 +96,25 @@
                 Color(white: 0.05)
                 pocket.session.picture(slot: WallPocket.slot, fill: false).opacity(tile.hasPicture ? 1 : 0)
                 if !tile.hasPicture || pocket.member.failureMessage != nil { waiting }
+                if welcome {
+                    VStack(spacing: 12) {
+                        BrandMark(width: 240)
+                        Label("Conectada", systemImage: "checkmark.circle.fill")
+                            .font(.title3.weight(.semibold)).foregroundStyle(.green)
+                    }
+                    .padding(20)
+                    .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 20))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
+            .onChange(of: tile.hasPicture) { _, now in
+                withAnimation { welcome = now }
+                guard now else { return }
+                Task {
+                    try? await Task.sleep(for: .seconds(2.5))
+                    withAnimation { welcome = false }
+                }
             }
             .clipped()
             .overlay(alignment: .bottom) {
@@ -124,9 +144,10 @@
                     }
                     .buttonStyle(.bordered)
                 } else {
-                    ProgressView().tint(.white)
+                    BrandMark(width: 240)
                     Text("Conectando con la Pocket…").font(.headline)
-                    Text(pocket.member.status).font(.footnote).foregroundStyle(.secondary)
+                    Text("Si la Pocket pregunta en su pantalla, acepta.").font(.footnote).foregroundStyle(.secondary)
+                    Text(pocket.member.status).font(.caption).foregroundStyle(.tertiary)
                 }
             }
             .multilineTextAlignment(.center)
@@ -145,6 +166,10 @@
             let session = pocket.session
             NavigationStack {
                 Form {
+                    Section {
+                        BrandMark().frame(maxWidth: .infinity)
+                    }
+                    .listRowBackground(Color.clear)
                     if !session.networkConfigured {
                         Section {
                             TextField("Nombre del wifi", text: $name)
