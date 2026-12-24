@@ -37,3 +37,8 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Que la misma idea funcione en Android y en PC. Primero iPhone/iPad.
 - El protocolo entre aparatos (vídeo, control, «Tomo yo la cámara») debe ser neutro, sin depender de nada solo de Apple, para poder sumar Android y PC sin rehacerlo.
 - Base: código Android del proyecto original y «Director» para PC.
+
+## Comprobado con sus aparatos (24 dic)
+- Director para PC + Pocket 4P real: imagen y mando EasySMX X15 por Bluetooth funcionan.
+- Dron Mini 4 Pro + RC 2 → RTMP al PC por el wifi de casa: funciona, «apenas tiene retardo». 720P, Fluido, clave vacía. DJI Fly avisa de que necesita un micrófono externo en el mando.
+- Repetir en iPad el mismo receptor RTMP (puerto 1935, ruta live/dron) y la misma pantalla partida (tocar = grande).
