@@ -20,7 +20,13 @@
         var id: String { rawValue }
     }
 
+    enum PhoneMode: String, CaseIterable, Identifiable {
+        case video = "Vídeo", photo = "Foto"
+        var id: String { rawValue }
+    }
+
     struct PhoneCameraSettings: Equatable {
+        var mode = PhoneMode.video
         var resolution = PhoneResolution.uhd
         var fps = 30
         var color = PhoneColor.sdr
@@ -32,11 +38,12 @@
         static func load() -> PhoneCameraSettings {
             var value = PhoneCameraSettings()
             guard let saved = UserDefaults.standard.dictionary(forKey: key) else { return value }
-            value.resolution = (saved["res"] as? String).flatMap(PhoneResolution.init) ?? value.resolution
+            value.mode = (saved["mode"] as? String).flatMap { PhoneMode(rawValue: $0) } ?? value.mode
+            value.resolution = (saved["res"] as? String).flatMap { PhoneResolution(rawValue: $0) } ?? value.resolution
             value.fps = saved["fps"] as? Int ?? value.fps
-            value.color = (saved["color"] as? String).flatMap(PhoneColor.init) ?? value.color
+            value.color = (saved["color"] as? String).flatMap { PhoneColor(rawValue: $0) } ?? value.color
             value.proRes = saved["prores"] as? Bool ?? false
-            value.stabilization = (saved["stab"] as? String).flatMap(PhoneStabilization.init) ?? value.stabilization
+            value.stabilization = (saved["stab"] as? String).flatMap { PhoneStabilization(rawValue: $0) } ?? value.stabilization
             return value
         }
 
@@ -44,7 +51,7 @@
             UserDefaults.standard.set(
                 [
                     "res": resolution.rawValue, "fps": fps, "color": color.rawValue, "prores": proRes,
-                    "stab": stabilization.rawValue,
+                    "stab": stabilization.rawValue, "mode": mode.rawValue,
                 ], forKey: Self.key)
         }
     }
@@ -68,6 +75,14 @@
         @Published private(set) var locked = false
         @Published private(set) var torch = false
         @Published private(set) var torchAvailable = false
+        /// Manual exposure and white balance; nil is automatic.
+        @Published private(set) var iso: Int?
+        @Published private(set) var shutter: Int?
+        @Published private(set) var kelvin: Int?
+        @Published private(set) var isoStops: [Int] = []
+        @Published private(set) var shutterStops: [Int] = []
+        @Published private(set) var front = false
+        @Published private(set) var flash = false
         @Published private(set) var recording = false
         @Published private(set) var startedAt: Date?
         @Published private(set) var saving = false
@@ -82,6 +97,8 @@
         private let videoQueue = DispatchQueue(label: "hrf.phone-camera.video")
         private let movie = AVCaptureMovieFileOutput()
         private let monitor = AVCaptureVideoDataOutput()
+        private let photo = AVCapturePhotoOutput()
+        private var manual: (iso: Int?, shutter: Int?) = (nil, nil)   // the queue's copy
         private var device: AVCaptureDevice?
         private var videoInput: AVCaptureDeviceInput?
         private var audioInput: AVCaptureDeviceInput?
@@ -176,6 +193,8 @@
                 audioInput = input
             }
             if session.canAddOutput(movie) { session.addOutput(movie) }
+            if session.canAddOutput(photo) { session.addOutput(photo) }
+            photo.maxPhotoQualityPrioritization = .quality
             monitor.alwaysDiscardsLateVideoFrames = true
             monitor.setSampleBufferDelegate(self, queue: videoQueue)
             if session.canAddOutput(monitor) { session.addOutput(monitor) }
@@ -214,13 +233,22 @@
         /// The format for the wanted settings, stepping down only what this phone cannot do.
         private func applyFormat() {
             guard let device else { return }
+            if current.mode == .photo {
+                applyPhoto(device)
+                return
+            }
+            if session.sessionPreset != .inputPriority {
+                session.beginConfiguration()
+                session.sessionPreset = .inputPriority
+                session.commitConfiguration()
+            }
             let sizes = PhoneResolution.allCases.filter { size in device.formats.contains { matches($0, size) } }
             if !sizes.contains(current.resolution) { current.resolution = sizes.last ?? .hd }
             let sized = device.formats.filter { matches($0, current.resolution) }
             let palette = PhoneColor.allCases.filter { color in sized.contains { supports($0, color) } }
             if !palette.contains(current.color) { current.color = .sdr }
             let colored = sized.filter { supports($0, current.color) }
-            let speeds = [24, 25, 30, 50, 60, 100, 120].filter { fps in colored.contains { runs($0, fps) } }
+            let speeds = [24, 25, 30, 50, 60, 100, 120, 240].filter { fps in colored.contains { runs($0, fps) } }
             if !speeds.contains(current.fps) { current.fps = speeds.contains(30) ? 30 : speeds.first ?? 30 }
             let fitting = colored.filter { runs($0, current.fps) }
             let format =
@@ -247,22 +275,76 @@
             where connection.isVideoStabilizationSupported {
                 connection.preferredVideoStabilizationMode = wantedStabilization
             }
+            let snapshot = current
+            let proRes = movie.availableVideoCodecTypes.contains(.proRes422)
+            publish(device, format, snapshot, proRes: proRes)
+            DispatchQueue.main.async {
+                self.resolutions = sizes
+                self.colors = palette
+                self.rates = speeds
+            }
+        }
+
+        /// Photo: the phone's own best still format; its preset picks the sensor's full 4:3 frame.
+        private func applyPhoto(_ device: AVCaptureDevice) {
+            session.beginConfiguration()
+            session.sessionPreset = .photo
+            pickMonitorPixels()
+            session.commitConfiguration()
+            let format = device.activeFormat
+            if let largest = format.supportedMaxPhotoDimensions.max(by: {
+                Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+            }) {
+                photo.maxPhotoDimensions = largest
+            }
+            if (try? device.lockForConfiguration()) != nil {
+                device.videoZoomFactor = clamp(1 / multiplier)
+                device.unlockForConfiguration()
+            }
+            publish(device, format, current, proRes: false)
+        }
+
+        private func publish(
+            _ device: AVCaptureDevice, _ format: AVCaptureDevice.Format, _ snapshot: PhoneCameraSettings, proRes: Bool
+        ) {
+            manual = (nil, nil)
+            if (try? device.lockForConfiguration()) != nil {
+                if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+                if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+                device.unlockForConfiguration()
+            }
+            let custom = device.isExposureModeSupported(.custom)
+            let isos =
+                custom
+                ? [25, 50, 64, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 3200, 6400, 12800]
+                    .filter { Float($0) >= format.minISO && Float($0) <= format.maxISO } : []
+            let slowest = CMTimeGetSeconds(format.maxExposureDuration), fastest = CMTimeGetSeconds(format.minExposureDuration)
+            let floor = snapshot.mode == .video ? Double(snapshot.fps) : 1
+            let shutters =
+                custom
+                ? [2, 4, 8, 15, 24, 25, 30, 48, 50, 60, 100, 120, 125, 200, 240, 250, 500, 1000, 2000, 4000, 8000]
+                    .filter { Double($0) >= floor && 1 / Double($0) <= slowest && 1 / Double($0) >= fastest } : []
+            let isFront = position == .front
             var stops: [Double] = [1]
             for factor in device.virtualDeviceSwitchOverVideoZoomFactors { stops.append(factor.doubleValue) }
             for factor in format.secondaryNativeResolutionZoomFactors { stops.append(Double(factor)) }
             var marks: Set<Double> = []
             for stop in stops { marks.insert((stop * multiplier * 10).rounded() / 10) }
-            let snapshot = current
             snapshot.save()
-            let proRes = movie.availableVideoCodecTypes.contains(.proRes422)
             let top = min(Double(format.videoMaxZoomFactor), 30) * multiplier
             let light = device.hasTorch
             DispatchQueue.main.async {
                 self.settings = snapshot
-                self.resolutions = sizes
-                self.colors = palette
-                self.rates = speeds
                 self.proResAvailable = proRes
+                self.iso = nil
+                self.shutter = nil
+                self.kelvin = nil
+                self.isoStops = isos
+                self.shutterStops = shutters
+                self.front = isFront
                 self.lenses = marks.sorted()
                 self.maxZoom = top
                 self.zoom = 1
@@ -356,7 +438,7 @@
         /// A clip keeps the orientation it started with.
         private func turnOutputs(_ angle: CGFloat) {
             guard !movie.isRecording else { return }
-            for output in [movie, monitor] as [AVCaptureOutput] {
+            for output in [movie, monitor, photo] as [AVCaptureOutput] {
                 guard let connection = output.connection(with: .video) else { continue }
                 if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
             }
@@ -455,6 +537,70 @@
             }
         }
 
+        /// nil leaves that value to the camera. With one of the two set, the other holds where it is.
+        func setExposure(iso: Int?, shutter: Int?) {
+            queue.async {
+                guard let device = self.device, (try? device.lockForConfiguration()) != nil else { return }
+                self.manual = (iso, shutter)
+                if iso == nil, shutter == nil {
+                    if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+                } else if device.isExposureModeSupported(.custom) {
+                    let format = device.activeFormat
+                    let light = iso.map { max(format.minISO, min(format.maxISO, Float($0))) } ?? AVCaptureDevice.currentISO
+                    let time = shutter.map { CMTime(value: 1, timescale: CMTimeScale($0)) } ?? AVCaptureDevice.currentExposureDuration
+                    device.setExposureModeCustom(duration: time, iso: light, completionHandler: nil)
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.iso = iso
+                    self.shutter = shutter
+                    self.locked = false
+                }
+            }
+        }
+
+        static let kelvins = [2500, 2800, 3200, 3600, 4000, 4500, 5000, 5600, 6000, 6500, 7500, 9000]
+
+        func setWhite(_ kelvin: Int?) {
+            queue.async {
+                guard let device = self.device, (try? device.lockForConfiguration()) != nil else { return }
+                if let kelvin, device.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+                    let wanted = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: Float(kelvin), tint: 0)
+                    var gains = device.deviceWhiteBalanceGains(for: wanted)
+                    let top = device.maxWhiteBalanceGain
+                    gains.redGain = max(1, min(top, gains.redGain))
+                    gains.greenGain = max(1, min(top, gains.greenGain))
+                    gains.blueGain = max(1, min(top, gains.blueGain))
+                    device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+                } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async { self.kelvin = kelvin }
+            }
+        }
+
+        func toggleFlash() { flash.toggle() }
+
+        func takePhoto() {
+            let flashOn = flash
+            queue.async {
+                guard self.session.isRunning, self.current.mode == .photo else { return }
+                let settings =
+                    self.photo.availablePhotoCodecTypes.contains(.hevc)
+                    ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc]) : AVCapturePhotoSettings()
+                settings.maxPhotoDimensions = self.photo.maxPhotoDimensions
+                settings.photoQualityPrioritization = .quality
+                if flashOn, self.photo.supportedFlashModes.contains(.on), self.manual.iso == nil, self.manual.shutter == nil { settings.flashMode = .on }
+                self.photo.capturePhoto(with: settings, delegate: self)
+            }
+        }
+
+        /// The red button: a photo, or start and stop a clip.
+        func shoot() {
+            if settings.mode == .photo { takePhoto() } else { setRecording(!recording) }
+        }
+
         func toggleTorch() {
             queue.async {
                 guard let device = self.device, device.hasTorch, (try? device.lockForConfiguration()) != nil
@@ -483,7 +629,7 @@
         func setRecording(_ on: Bool) {
             queue.async {
                 if on {
-                    guard self.session.isRunning, !self.movie.isRecording else { return }
+                    guard self.session.isRunning, !self.movie.isRecording, self.current.mode == .video else { return }
                     guard Self.freeBytes > 1_000_000_000 else {
                         self.say("Queda menos de 1 GB libre. Haz sitio antes de grabar.")
                         return
@@ -536,6 +682,33 @@
             DispatchQueue.main.async {
                 self.saving = false
                 if let text { self.notice = text }
+            }
+        }
+    }
+
+    extension PhoneCameraEngine: AVCapturePhotoCaptureDelegate {
+        func photoOutput(
+            _ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?
+        ) {
+            guard error == nil, let data = photo.fileDataRepresentation() else {
+                say("La foto falló. Vuelve a probar.")
+                return
+            }
+            let small = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 200, height: 200))
+            DispatchQueue.main.async {
+                self.lastClip = small
+                self.saving = true
+            }
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                guard status == .authorized || status == .limited else {
+                    self.finished("No tengo permiso para guardar en Fotos. Actívalo en Ajustes.")
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                } completionHandler: { done, _ in
+                    self.finished(done ? nil : "No se pudo guardar la foto.")
+                }
             }
         }
     }

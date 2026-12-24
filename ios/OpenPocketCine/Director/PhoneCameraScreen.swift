@@ -12,6 +12,7 @@
         @StateObject private var link = PhoneLink()
         @Environment(\.scenePhase) private var scenePhase
         @State private var showSettings = false
+        @AppStorage("hrf.phone-grid") private var grid = false
         @State private var remoteNotice: String?
         @State private var focusMark: FocusMark?
         @State private var pinchStart: Double?
@@ -34,7 +35,8 @@
                             VStack(spacing: 8) {
                                 topBar
                                 Spacer(minLength: 0)
-                                zoomBar.padding(.bottom, 10)
+                                zoomBar
+                                modeBar.padding(.bottom, 10)
                             }
                             shutterBar(vertical: true)
                         }
@@ -43,6 +45,7 @@
                             topBar
                             Spacer(minLength: 0)
                             zoomBar
+                            modeBar
                             shutterBar(vertical: false)
                         }
                     }
@@ -69,6 +72,7 @@
             }
             .onChange(of: camera.recording) { _, _ in report() }
             .onChange(of: camera.zoom) { _, _ in report() }
+            .onChange(of: camera.settings) { _, _ in report() }
             .onReceive(tick) { _ in report() }
             .sheet(isPresented: $showSettings) {
                 PhoneCameraSettingsSheet(camera: camera, link: link, leave: leave)
@@ -96,6 +100,11 @@
 
         private func handle(_ command: PhoneCommand) {
             switch command.name {
+            case "photo":
+                camera.takePhoto()
+                remote("El director ha hecho una foto")
+            case "set":
+                if PhoneRemoteOptions.apply(command, to: camera) { remote("El director ha cambiado un ajuste") }
             case "record":
                 guard command.on != camera.recording else { return }
                 camera.setRecording(command.on)
@@ -130,8 +139,10 @@
                 "lenses": camera.lenses, "bias": Double(camera.bias),
                 "battery": Int(max(0, UIDevice.current.batteryLevel) * 100),
                 "free_mb": Int(PhoneCameraEngine.freeBytes / 1_000_000),
-                "format": "\(camera.settings.resolution.rawValue) · \(camera.settings.fps)",
-                "color": camera.settings.color.rawValue,
+                "format": camera.settings.mode == .photo
+                    ? "Foto" : "\(camera.settings.resolution.rawValue) · \(camera.settings.fps)",
+                "color": camera.settings.color.rawValue, "mode": camera.settings.mode == .photo ? "photo" : "video",
+                "options": PhoneRemoteOptions.list(camera),
             ])
         }
 
@@ -139,7 +150,7 @@
 
         private var picture: some View {
             GeometryReader { box in
-                PhonePreview(layer: camera.previewLayer) { camera.setRecording(!camera.recording) }
+                PhonePreview(layer: camera.previewLayer) { camera.shoot() }
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 14)
@@ -174,6 +185,7 @@
                             }
                             .onEnded { _ in pinchStart = nil }
                     )
+                    .overlay { if grid { PhoneGrid(layer: camera.previewLayer).allowsHitTesting(false) } }
                     .overlay {
                         if let focusMark {
                             HStack(spacing: 8) {
@@ -208,17 +220,19 @@
 
         private var topBar: some View {
             HStack(spacing: 10) {
-                Button { camera.toggleTorch() } label: {
-                    Image(systemName: camera.torch ? "bolt.fill" : "bolt.slash.fill")
-                        .foregroundStyle(camera.torch ? .yellow : .white).frame(width: 44, height: 44)
+                let still = camera.settings.mode == .photo
+                let lit = still ? camera.flash : camera.torch
+                Button { still ? camera.toggleFlash() : camera.toggleTorch() } label: {
+                    Image(systemName: still ? (lit ? "bolt.fill" : "bolt.slash.fill") : (lit ? "flashlight.on.fill" : "flashlight.off.fill"))
+                        .foregroundStyle(lit ? .yellow : .white).frame(width: 44, height: 44)
                 }
                 .opacity(camera.torchAvailable ? 1 : 0).disabled(!camera.torchAvailable)
                 .accessibilityLabel("Luz")
                 Spacer(minLength: 0)
-                clock
+                if !still { clock }
                 Spacer(minLength: 0)
                 Button { showSettings = true } label: {
-                    Text("\(camera.settings.resolution.rawValue) · \(camera.settings.fps)")
+                    Text(still ? "Ajustes" : "\(camera.settings.resolution.rawValue) · \(camera.settings.fps)")
                         .font(.footnote.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 10).frame(minHeight: 44)
                 }
@@ -273,6 +287,19 @@
             .padding(5).background(.black.opacity(0.25), in: Capsule())
         }
 
+        private var modeBar: some View {
+            HStack(spacing: 4) {
+                ForEach(PhoneMode.allCases) { mode in
+                    Button { camera.change { $0.mode = mode } } label: {
+                        Text(mode.rawValue.uppercased()).font(.footnote.weight(.semibold))
+                            .foregroundStyle(camera.settings.mode == mode ? .yellow : .white)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                    }
+                }
+            }
+            .opacity(camera.recording ? 0 : 1).disabled(camera.recording)
+        }
+
         private func label(_ value: Double) -> String {
             let rounded = (value * 10).rounded() / 10
             return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
@@ -297,16 +324,17 @@
         }
 
         private var shutter: some View {
-            Button { camera.setRecording(!camera.recording) } label: {
+            Button { camera.shoot() } label: {
                 ZStack {
                     Circle().stroke(.white, lineWidth: 4).frame(width: 76, height: 76)
-                    RoundedRectangle(cornerRadius: camera.recording ? 7 : 32).fill(PhoneStyle.rec)
+                    RoundedRectangle(cornerRadius: camera.recording ? 7 : 32)
+                        .fill(camera.settings.mode == .photo ? .white : PhoneStyle.rec)
                         .frame(width: camera.recording ? 32 : 64, height: camera.recording ? 32 : 64)
                 }
                 .animation(.easeInOut(duration: 0.18), value: camera.recording)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(camera.recording ? "Parar" : "Grabar")
+            .accessibilityLabel(camera.settings.mode == .photo ? "Hacer foto" : camera.recording ? "Parar" : "Grabar")
         }
 
         private var lastClip: some View {
@@ -375,6 +403,7 @@
         @ObservedObject var link: PhoneLink
         var leave: () -> Void
         @Environment(\.dismiss) private var dismiss
+        @AppStorage("hrf.phone-grid") private var grid = false
 
         private func pick<Value: Hashable>(_ path: WritableKeyPath<PhoneCameraSettings, Value>) -> Binding<Value> {
             Binding(
@@ -404,7 +433,24 @@
                     } footer: {
                         if camera.settings.proRes { Text("ProRes ocupa muchísimo: varios GB por minuto en 4K.") }
                     }
-                    .disabled(camera.recording)
+                    .disabled(camera.recording || camera.settings.mode == .photo)
+                    Section("Exposición y color") {
+                        if !camera.isoStops.isEmpty {
+                            Picker("ISO", selection: Binding(get: { camera.iso }, set: { camera.setExposure(iso: $0, shutter: camera.shutter) })) {
+                                Text("Automático").tag(Int?.none)
+                                ForEach(camera.isoStops, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+                            }
+                            Picker("Obturación", selection: Binding(get: { camera.shutter }, set: { camera.setExposure(iso: camera.iso, shutter: $0) })) {
+                                Text("Automática").tag(Int?.none)
+                                ForEach(camera.shutterStops, id: \.self) { Text("1/\($0)").tag(Int?.some($0)) }
+                            }
+                        }
+                        Picker("Blancos", selection: Binding(get: { camera.kelvin }, set: { camera.setWhite($0) })) {
+                            Text("Automático").tag(Int?.none)
+                            ForEach(PhoneCameraEngine.kelvins, id: \.self) { Text("\($0) K").tag(Int?.some($0)) }
+                        }
+                        Toggle("Cuadrícula", isOn: $grid)
+                    }
                     Section {
                         if let name = link.connected {
                             LabeledContent("Te está viendo", value: name)
@@ -432,6 +478,25 @@
             }
             .presentationDetents([.medium, .large])
             .preferredColorScheme(.dark)
+        }
+    }
+
+    /// Thirds over the picture itself, not over the black bars.
+    private struct PhoneGrid: View {
+        var layer: AVCaptureVideoPreviewLayer
+        var body: some View {
+            Canvas { context, _ in
+                let box = layer.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+                var lines = Path()
+                for step in 1...2 {
+                    let part = CGFloat(step) / 3
+                    lines.move(to: CGPoint(x: box.minX + box.width * part, y: box.minY))
+                    lines.addLine(to: CGPoint(x: box.minX + box.width * part, y: box.maxY))
+                    lines.move(to: CGPoint(x: box.minX, y: box.minY + box.height * part))
+                    lines.addLine(to: CGPoint(x: box.maxX, y: box.minY + box.height * part))
+                }
+                context.stroke(lines, with: .color(.white.opacity(0.4)), lineWidth: 0.7)
+            }
         }
     }
 

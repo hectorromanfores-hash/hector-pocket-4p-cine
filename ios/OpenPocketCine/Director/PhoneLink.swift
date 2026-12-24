@@ -27,6 +27,8 @@
         var name: String
         var on: Bool
         var value: Double?
+        var key = ""
+        var text = ""
     }
 
     /// Finds directors on the network, asks once before sending them the picture, and keeps the link up.
@@ -301,7 +303,8 @@
                     return
                 }
                 let command = PhoneCommand(
-                    name: name, on: json["on"] as? Bool ?? false, value: json["value"] as? Double)
+                    name: name, on: json["on"] as? Bool ?? false, value: json["value"] as? Double,
+                    key: json["key"] as? String ?? "", text: json["text"] as? String ?? "")
                 DispatchQueue.main.async { self.onCommand?(command) }
             default: break
             }
