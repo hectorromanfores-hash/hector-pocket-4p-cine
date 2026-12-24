@@ -7,7 +7,12 @@ permissions:
 jobs:
   ipad:
     name: iPad y iPhone
-    runs-on: macos-latest
+    # Dos grupos de Macs distintos: basta con que uno esté libre.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: HectorPocket4PCine-iPad
+          name: HectorPocket4PCine-iPad-${{ matrix.mac }}
           path: |
             HectorPocket4PCine.ipa
             build.log
