@@ -28,6 +28,12 @@ workflows:
           mkdir -p Payload
           cp -R build/dd/Build/Products/Release-iphoneos/OpenPocketCine.app Payload/
           zip -qry HRFDirector.ipa Payload
+          P=Payload/OpenPocketCine.app/Info.plist
+          for k in CFBundleDisplayName CFBundleIdentifier CFBundleShortVersionString MinimumOSVersion UIDeviceFamily CFBundleIcons; do
+            echo "$k:"; /usr/libexec/PlistBuddy -c "Print :$k" "$P" || true
+          done
+          ls Payload/OpenPocketCine.app | head -60
+          ls -lh HRFDirector.ipa; unzip -tq HRFDirector.ipa
     artifacts:
       - HRFDirector.ipa
       - build.log
