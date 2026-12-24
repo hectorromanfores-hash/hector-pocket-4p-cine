@@ -32,3 +32,9 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Opciones según lo que ofrezca cada iPhone (consultar AVFoundation en el aparato): lentes, 4K, fps, HDR, ProRes, Log, estabilización.
 - Siempre visible y discreto: «El director te está viendo» y aviso si graba a distancia.
 - Si se corta el wifi, la grabación local NO se para.
+
+## Más adelante: Android y PC (petición 24 dic)
+- Que la misma idea funcione en Android y en PC. Primero iPhone/iPad.
+- El protocolo entre aparatos (vídeo, control, «Tomo yo la cámara») debe ser neutro, sin depender de nada solo de Apple, para poder sumar Android y PC sin rehacerlo.
+- Base: código Android del proyecto original y «Director» para PC.
+- El nombre de la app va a cambiar (pendiente de que Héctor elija).
