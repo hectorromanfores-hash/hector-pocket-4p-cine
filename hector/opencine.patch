@@ -26,6 +26,32 @@ index a998d45..2feca7e 100644
              }
              // iOS applied the join. It names the network only with location permission (or for
              // networks this app configured); an unnamed Wi-Fi address is accepted too.
+diff --git a/Sources/OpenCineDJI/CameraModel+DJIWire.swift b/Sources/OpenCineDJI/CameraModel+DJIWire.swift
+index 61c1c8f..f39b8a9 100644
+--- a/Sources/OpenCineDJI/CameraModel+DJIWire.swift
++++ b/Sources/OpenCineDJI/CameraModel+DJIWire.swift
+@@ -18,7 +18,7 @@ public enum BleConstants {
+ 
+ extension CameraModel {
+     /// The SetPairingPIN token this device expects: a drone only releases WiFi creds for "DJI FLY".
+-    public var pairingToken: String { isDrone ? "DJI FLY" : "osmo" }
++    public var pairingToken: String { isDrone ? "DJI FLY" : "HRF" }
+ 
+     /// Pocket, Nano and Action 6 live-view enable is captured (`0x09/0xa8`).
+     /// Other Action bodies and 360 are not.
+diff --git a/Sources/OpenCineDJIAndroid/DjiNativeWire.swift b/Sources/OpenCineDJIAndroid/DjiNativeWire.swift
+index 5a29e91..c9eb490 100644
+--- a/Sources/OpenCineDJIAndroid/DjiNativeWire.swift
++++ b/Sources/OpenCineDJIAndroid/DjiNativeWire.swift
+@@ -506,7 +506,7 @@ public enum DjiNativeWire {
+         case .sessionKeepalive:
+             return Commands.sessionKeepalive(id: seq)
+         case .setPairingPin:
+-            return Commands.setPairingPin(pin: extra ?? "osmo", id: seq)
++            return Commands.setPairingPin(pin: extra ?? "HRF", id: seq)
+         case .pairApprovalAck:
+             return Commands.pairApprovalAck(seq: seq)
+         case .session5310:
 diff --git a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
 index 429349e..dc5d81a 100644
 --- a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
