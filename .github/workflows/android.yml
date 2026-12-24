@@ -1,5 +1,5 @@
 name: Fabricar Android
-# Hace el .apk firmado de HRF Director. Lanzar a mano en la pestaña Actions.
+# Hace el .apk de HRF Director, sin firmar. Lanzar a mano en la pestaña Actions.
 on:
   workflow_dispatch:
 permissions:
@@ -28,15 +28,9 @@ jobs:
         working-directory: Apps/Android
         env:
           SWIFT_ANDROID_SDK_ID: swift-6.3.3-RELEASE_android
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: hrf
         run: |
           set -euo pipefail
-          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/hrf.jks"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
           ./gradlew :app:assembleRelease
-          rm -f "$ANDROID_KEYSTORE_FILE"
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/HRFDirector.apk"
           ls -lh "$RUNNER_TEMP/HRFDirector.apk"
       - uses: actions/upload-artifact@v4
