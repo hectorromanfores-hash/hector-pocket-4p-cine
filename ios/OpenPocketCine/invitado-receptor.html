@@ -24,7 +24,7 @@ function open() {
     c.on('close', () => { if (c === line) { line = null; out({ live: false }); } });
   });
   peer.on('call', c => { if (!line || c.peer !== line.peer) return; media = c; if (ok) take(); });
-  peer.on('disconnected', () => { if (peer && !peer.destroyed) setTimeout(() => peer.reconnect(), 1500); });
+  peer.on('disconnected', () => { if (peer && !peer.destroyed) setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
   peer.on('error', e => { out({ problem: e.type }); if (e.type === 'network' || e.type === 'server-error' || e.type === 'unavailable-id' || e.type === 'socket-error') { peer.destroy(); setTimeout(open, 3000); } });
 }
 function take() { if (!media) return; const c = media; media = null; c.on('stream', s => { v.srcObject = s; v.play().catch(() => {}); }); c.answer(); }

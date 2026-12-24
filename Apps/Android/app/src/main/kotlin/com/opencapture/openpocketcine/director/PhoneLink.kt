@@ -36,6 +36,10 @@ internal class PhoneLink(private val context: Context, private val onCommand: (P
     var otherVersion by mutableStateOf(false)
         private set
 
+    /** Linked, but the director has not said yes yet. */
+    var waiting by mutableStateOf(false)
+        private set
+
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("hrf-director", Context.MODE_PRIVATE)
     private val nsd = context.getSystemService(NsdManager::class.java)
@@ -187,6 +191,7 @@ internal class PhoneLink(private val context: Context, private val onCommand: (P
         val old = socket
         socket = null
         connected = null
+        waiting = false
         sender.shutdownNow()
         if (old != null) Thread { runCatching { old.close() } }.start()
     }
@@ -194,7 +199,11 @@ internal class PhoneLink(private val context: Context, private val onCommand: (P
     private fun handle(body: ByteArray) {
         val json = runCatching { JSONObject(String(body, 1, body.size - 1)) }.getOrNull() ?: return
         when (body[0].toInt()) {
-            WATCHING -> main.post { otherVersion = json.optInt("v", VERSION) != VERSION }
+            WATCHING -> main.post {
+                otherVersion = json.optInt("v", VERSION) != VERSION
+                waiting = json.optBoolean("wait")
+                if (json.optBoolean("refused")) forget()
+            }
             COMMAND -> {
                 val name = json.optString("cmd")
                 if (name == "keyframe") onKeyframe()

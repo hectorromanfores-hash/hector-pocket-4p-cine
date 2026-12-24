@@ -105,3 +105,10 @@ Unofficial copies and vivid variants are not committed.
   OpenCine `Sources/MonitorUI/Resources/Icons/assist/LICENSE-Tabler.txt` and
   OpenCine `Android/monitor-ui/src/main/assets/icons/assist/LICENSE-Tabler.txt`.
 - **Copyright:** 2020-2026 Paweł Kuna.
+
+## PeerJS and qrcode-generator
+
+The guest page and the PC director include PeerJS 1.5 (Copyright (c) 2015 Michelle Bu and Eric Zhang) and
+qrcode-generator (Copyright (c) 2009 Kazuhiko Arase), both under the MIT license: permission is hereby granted, free of
+charge, to any person obtaining a copy of the software to deal in it without restriction, provided this notice is
+included. The software is provided "as is", without warranty of any kind.

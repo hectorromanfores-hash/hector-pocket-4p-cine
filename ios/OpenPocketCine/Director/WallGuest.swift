@@ -64,7 +64,7 @@
             guard let text = message.body as? String,
                 let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
             else { return }
-            if json["asking"] as? Bool == true { asks?(self) }
+            if json["asking"] as? Bool == true { if accepted { answer(true) } else { asks?(self) } }
             if let status = json["status"] as? [String: Any], !status.isEmpty { source.status = status }
             if let live = json["live"] as? Bool, source.live != live { source.live = live }
             if let size = json["size"] as? [NSNumber], size.count == 2, size[0].intValue > 0, size[1].intValue > 0 {

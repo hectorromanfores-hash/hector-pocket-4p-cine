@@ -78,6 +78,8 @@ class PhoneCameraActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
     private var remote by mutableStateOf<String?>(null)
     private var asked = false
+    private var word by mutableStateOf<String?>(null)
+    private var held by mutableStateOf(false)
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { check() }
 
@@ -87,9 +89,17 @@ class PhoneCameraActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val encoder = MonitorEncoder { data, key, micros -> link.video(data, key, micros) }
         camera = PhoneCamera(this, encoder)
-        link = PhoneLink(applicationContext, { command -> camera.command(command)?.let { remote = it } }, encoder::requestKey)
+        link = PhoneLink(applicationContext, ::order, encoder::requestKey)
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Amber)) { Screen() } }
+    }
+
+    private fun order(command: PhoneCommand) {
+        when (command.name) {
+            "message" -> word = command.text.take(120).ifBlank { null }
+            "hold" -> held = command.on
+            else -> camera.command(command)?.let { remote = it }
+        }
     }
 
     private fun has(name: String) = ContextCompat.checkSelfPermission(this, name) == PackageManager.PERMISSION_GRANTED
@@ -124,7 +134,7 @@ class PhoneCameraActivity : ComponentActivity() {
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
         if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_CAMERA) {
-            if (event.repeatCount == 0) camera.shoot()
+            if (event.repeatCount == 0 && !held) camera.shoot()
             return true
         }
         return super.onKeyDown(code, event)
@@ -144,10 +154,17 @@ class PhoneCameraActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             val battery = getSystemService(BatteryManager::class.java)
             while (true) {
-                link.status(camera.status(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)))
+                link.status(camera.status(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("held", held))
                 delay(1000)
             }
         }
+        LaunchedEffect(word) {
+            if (word != null) {
+                delay(6000)
+                word = null
+            }
+        }
+        LaunchedEffect(link.connected) { if (link.connected == null) held = false }
         LaunchedEffect(remote) {
             if (remote != null) {
                 delay(3000)
@@ -169,6 +186,18 @@ class PhoneCameraActivity : ComponentActivity() {
                     }
                 }
                 Notices(Modifier.align(Alignment.TopCenter).padding(top = 96.dp, start = 24.dp, end = 24.dp))
+            }
+            if (held) Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Banner("El director lleva la cámara. Tú solo sujétala.", Color.White) {}
+                    TextButton({ held = false }) { Text("Recuperar") }
+                }
+            }
+            word?.let {
+                Text(
+                    it, color = Color.Black, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp).clip(RoundedCornerShape(18.dp)).background(Amber)
+                        .clickable { word = null }.padding(horizontal = 26.dp, vertical = 18.dp))
             }
             if (settings) SettingsPage(grid, { grid = it }) { settings = false }
             if (!allowed && asked) Denied()
@@ -229,6 +258,7 @@ class PhoneCameraActivity : ComponentActivity() {
     private fun TopBar(modifier: Modifier, open: () -> Unit) {
         Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                if (!camera.recording) Pill("Inicio") { direct() }
                 if (camera.hasTorch) Pill(if (camera.photoMode) "Flash" else "Luz", on = camera.torch) { camera.toggleTorch() } else Spacer(Modifier.size(48.dp))
                 if (!camera.photoMode) {
                     val t = camera.elapsed
@@ -241,7 +271,7 @@ class PhoneCameraActivity : ComponentActivity() {
             // Whoever films always knows whether someone is watching.
             if (link.connected != null) {
                 Text(
-                    "● El director te está viendo", color = Amber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    if (link.waiting) "Esperando a que el director te acepte" else "● El director te está viendo", color = Amber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp))
             }
         }
