@@ -27,6 +27,8 @@ import OpenCineDJIApple
 @Observable
 final class AppModel {
     var session: CameraSession
+    /// The operator moves the camera by hand: the director's sticks rest (Director/WallPocket).
+    var operatorHolds = false
     @ObservationIgnored let referenceStore: MonitorReferenceStore?
     @ObservationIgnored let playbackAudioSession = MonitorPlaybackAudioSession()
     /// Saved cameras, nearby sightings, pairing and connect attempts (SHELL-02): the shared flow

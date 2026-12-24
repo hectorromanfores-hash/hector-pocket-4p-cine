@@ -2,11 +2,16 @@
     import AVFoundation
     import CoreMedia
     import Foundation
+    import WebKit
 
     /// One live picture on the director's wall: a phone filming or the drone. H.264 in, screen out.
     final class WallSource: ObservableObject, Identifiable {
         let id: String
         let isPhone: Bool
+        /// A guest without the app: its picture lives in this page (WallGuest).
+        var web: WKWebView?
+        /// The number of a drone, for its own address.
+        var drone = 0
         let layer = AVSampleBufferDisplayLayer()
         @Published var name: String
         @Published var live = false
@@ -30,11 +35,40 @@
         }
 
         var recording: Bool { status["recording"] as? Bool ?? false }
+        var guest: Bool { web != nil }
+        private func number(_ key: String) -> Int? { (status[key] as? NSNumber)?.intValue }
+
+        /// What needs attention before it stops a take.
+        var warnings: [String] {
+            var out: [String] = []
+            if let battery = number("battery"), (1...20).contains(battery) { out.append("Batería \(battery) %") }
+            if let free = number("free_mb"), (1..<5_000).contains(free) {
+                out.append("Quedan " + String(format: "%.1f", Double(free) / 1_000) + " GB")
+            }
+            return out
+        }
+
+        /// The value this phone uses for a wanted one: "4K" or "HD" under its own names.
+        func offer(_ key: String, like wanted: String) -> String? {
+            let row = (status["options"] as? [[String: Any]])?.first { $0["key"] as? String == key }
+            let items = row?["items"] as? [[String]] ?? []
+            return items.first { item in
+                guard let value = item.first else { return false }
+                return wanted == "4K" ? value.hasPrefix("4K") : value.contains("1080") || value.contains("HD")
+            }?.first
+        }
+
+        func rename(_ text: String) {
+            WallNames.set(text, for: id)
+            if let custom = WallNames.custom(id) { name = custom }
+        }
+
         var elapsed: Int { status["elapsed"] as? Int ?? 0 }
         var photoMode: Bool { status["mode"] as? String == "photo" }
 
         /// Main thread, about once a second.
         func checkLive() {
+            if guest { return }   // its own page says so
             let now = Date().timeIntervalSince(last) < 4
             if live != now { live = now }
         }

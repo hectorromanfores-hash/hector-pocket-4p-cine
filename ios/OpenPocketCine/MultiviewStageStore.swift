@@ -5,7 +5,7 @@ import Security
 
 /// This app's existing four-camera qualification. Stage validation and admission share it.
 enum MultiviewQualificationPolicy {
-    static let budget = ResourceBudget(qualifiedEntries: 4)
+    static let budget = ResourceBudget(qualifiedEntries: 6)
     static var tileCount: Int {
         guard let count = budget.qualifiedEntries else {
             preconditionFailure("Multiview requires a finite app qualification budget")

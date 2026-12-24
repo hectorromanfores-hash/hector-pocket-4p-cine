@@ -10,6 +10,7 @@ typealias LiveHeadTrackAxisDials = OpenCineCameraControls.LiveHeadTrackAxisDials
 extension AppModel: GimbalStickHost {
     var gimbalStickSourceBuffer: CVPixelBuffer? { frameSamples.sourcePixelBuffer }
     func updateGimbalStick(x: Double, y: Double, mapping: GimbalStick.Mapping) {
+        guard !operatorHolds else { return }
         session.gimbal.updateStick(
             x: x, y: y, sensitivity: gimbalStickSensitivity,
             assistMirror: assist.mirrorsHorizontally,

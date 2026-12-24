@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>HRF Director · Invitado</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}html,body{margin:0;height:100%;background:#000;color:#fff;font:17px/1.45 -apple-system,system-ui,sans-serif;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}
+.page{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:28px;text-align:center;background:#000}
+.page img{width:min(280px,80vw);border-radius:14px}h1{font-size:26px;margin:6px 0 0}p{margin:0;color:#c9ced4;max-width:34em}
+button{font:600 18px/1 inherit;font-family:inherit;border:0;border-radius:14px;padding:18px 26px;background:#ffb020;color:#1b1200;min-height:56px}
+button.soft{background:#2a2e33;color:#fff}
+#pill{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);background:#000b;border-radius:99px;padding:7px 14px;font-size:14px;font-weight:600;color:#ffb020;white-space:nowrap}
+#clock{position:fixed;top:calc(env(safe-area-inset-top) + 52px);left:50%;transform:translateX(-50%);background:#ff3b30;border-radius:8px;padding:3px 11px;font-variant-numeric:tabular-nums}
+#msg{position:fixed;left:16px;right:16px;top:38%;background:#ffb020;color:#1b1200;border-radius:18px;padding:22px;font-size:30px;font-weight:700;text-align:center}
+#bar{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 18px);display:flex;gap:16px;justify-content:center;align-items:center}
+#rec{width:78px;height:78px;border-radius:50%;padding:7px;background:none;border:4px solid #fff}#rec i{display:block;width:100%;height:100%;border-radius:50%;background:#ff3b30}#rec.on i{border-radius:9px;transform:scale(.55)}
+</style></head><body>
+<video id="v" playsinline muted autoplay></video>
+<div id="pill" hidden>Buscando al director…</div><div id="clock" hidden>00:00</div><div id="msg" role="alert" hidden></div>
+<div id="bar" hidden><button id="flip" class="soft">Girar</button><button id="rec" aria-label="Grabar"><i></i></button><button id="save" class="soft" hidden>Guardar</button></div>
+<div id="start" class="page"><img src="marca.gif" alt="HRF Tech Studio"><h1>Te invitan a grabar</h1>
+<p>El director verá en directo lo que enfoca tu cámara y podrá empezar y parar la grabación. No ve nada más de tu teléfono.</p>
+<button id="go">Enseñar mi cámara</button><p id="err"></p><p style="font-size:14px">Deja esta página abierta y no bloquees el móvil mientras grabas.</p></div>
+<script src="peerjs.min.js"></script><script src="invitado.js"></script></body></html>

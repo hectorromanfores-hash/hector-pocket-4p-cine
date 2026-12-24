@@ -25,23 +25,80 @@
         }
     }
 
+    struct WallRequest: Identifiable, Equatable {
+        var id: String
+        var name: String
+    }
+
     /// Announces this device as a director and receives the phones that accept it (PhoneWire).
     final class WallPhones {
         var changed: (([WallSource]) -> Void)?
-        var failed: ((String) -> Void)?
+        /// Phones waiting for the director's yes.
+        var asked: (([WallRequest]) -> Void)?
 
         private static let port: NWEndpoint.Port = 47990
-        private static let limit = 3
+        /// How many phones fit beside the other cameras. Main thread writes, this queue reads.
+        private var limit = 6
         private let queue = DispatchQueue(label: "hrf.wall.phones")
         private var listener: NWListener?
         private var links: [String: (source: WallSource, connection: NWConnection)] = [:]
         private var order: [String] = []
         private var names: [String: String] = [:]
         private var running = false
+        private var waiting: [(request: WallRequest, hello: Data, connection: NWConnection, admit: (String?) -> Void)] = []
+        private var refused: Set<String> = []
+        private static let acceptedKey = "hrf.wall-accepted"
+        private var accepted: Set<String> {
+            get { Set(UserDefaults.standard.stringArray(forKey: Self.acceptedKey) ?? []) }
+            set { UserDefaults.standard.set(Array(newValue), forKey: Self.acceptedKey) }
+        }
+
+        func setLimit(_ count: Int) { queue.async { self.limit = max(0, count) } }
+
+        func answer(_ id: String, allow: Bool) {
+            queue.async {
+                guard let index = self.waiting.firstIndex(where: { $0.request.id == id }) else { return }
+                let entry = self.waiting.remove(at: index)
+                if allow {
+                    self.accepted.insert(id)
+                    entry.admit(self.join(entry.hello, entry.connection))
+                } else {
+                    self.refused.insert(id)
+                    self.refuse(entry.connection)
+                    entry.admit(nil)
+                }
+                self.publishRequests()
+            }
+        }
+
+        /// Takes a phone off the wall; it can ask again.
+        func dismiss(_ id: String) {
+            queue.async {
+                self.accepted.remove(id)
+                guard let link = self.links[id] else { return }
+                self.links[id] = nil
+                self.order.removeAll { $0 == id }
+                self.refuse(link.connection)
+                self.publish()
+            }
+        }
+
+        private func refuse(_ connection: NWConnection) {
+            let json: [String: Any] = ["v": PhoneWire.version, "refused": true]
+            let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+            connection.send(
+                content: PhoneWire.frame(.watching, data), completion: .contentProcessed { _ in connection.cancel() })
+        }
+
+        private func publishRequests() {
+            let requests = waiting.map(\.request)
+            DispatchQueue.main.async { self.asked?(requests) }
+        }
 
         func start() {
             queue.async {
                 self.running = true
+                self.refused.removeAll()
                 self.listen(on: Self.port)
             }
         }
@@ -54,7 +111,10 @@
                 self.links.values.forEach { $0.connection.cancel() }
                 self.links.removeAll()
                 self.order.removeAll()
+                self.waiting.forEach { $0.connection.cancel() }
+                self.waiting.removeAll()
                 self.publish()
+                self.publishRequests()
             }
         }
 
@@ -90,6 +150,10 @@
             var key: String?
             reader.failed = { [weak self] in
                 connection.cancel()
+                if let self, self.waiting.contains(where: { $0.connection === connection }) {
+                    self.waiting.removeAll { $0.connection === connection }
+                    self.publishRequests()
+                }
                 guard let self, let id = key, self.links[id]?.connection === connection else { return }
                 self.links[id] = nil
                 self.order.removeAll { $0 == id }
@@ -114,8 +178,30 @@
                         let payload = Data(body.dropFirst())
                         if let id = key {
                             self.handle(kind, payload, id)
-                        } else if kind == .hello, let id = self.join(payload, connection) {
-                            key = id
+                        } else if kind == .hello, !self.waiting.contains(where: { $0.connection === connection }),
+                            let request = Self.request(payload)
+                        {
+                            if self.accepted.contains(request.id) {
+                                guard let id = self.join(payload, connection) else {
+                                    reader.failed?()
+                                    return
+                                }
+                                key = id
+                            } else if self.refused.contains(request.id) {
+                                self.refuse(connection)
+                                return
+                            } else {
+                                // One request per phone: the newest connection replaces the old one.
+                                for old in self.waiting where old.request.id == request.id { old.connection.cancel() }
+                                self.waiting.removeAll { $0.request.id == request.id }
+                                self.waiting.append((request, payload, connection, { key = $0 }))
+                                let json: [String: Any] = ["v": PhoneWire.version, "wait": true]
+                                let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+                                connection.send(content: PhoneWire.frame(.watching, data), completion: .contentProcessed { _ in })
+                                self.publishRequests()
+                            }
+                        } else if self.waiting.contains(where: { $0.connection === connection }) {
+                            // Its picture is not looked at until the director says yes.
                         } else {
                             reader.failed?()
                             return
@@ -127,14 +213,26 @@
             step()
         }
 
+        private static func request(_ payload: Data) -> WallRequest? {
+            guard let hello = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any],
+                let id = hello["id"] as? String, !id.isEmpty
+            else { return nil }
+            return WallRequest(id: id, name: String((hello["name"] as? String ?? "Móvil").prefix(40)))
+        }
+
         private func join(_ payload: Data, _ connection: NWConnection) -> String? {
             guard let hello = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any],
                 let id = hello["id"] as? String, !id.isEmpty
             else { return nil }
             let old = links[id]
-            guard old != nil || links.count < Self.limit else { return nil }
+            guard old != nil || links.count < limit else {
+                refuse(connection)
+                return nil
+            }
             let model = String((hello["name"] as? String ?? "Móvil").prefix(40))
-            if names[id] == nil {
+            if let custom = WallNames.custom(id) {
+                names[id] = custom
+            } else if names[id] == nil {
                 var name = model
                 var number = 2
                 while names.values.contains(name) {
@@ -178,14 +276,39 @@
         }
     }
 
-    /// Just enough of an RTMP server for one sender: DJI Fly's livestream to a custom address.
+    /// Just enough of an RTMP server for DJI Fly's livestreams. Each drone has its own address:
+    /// live/dron, live/dron2…
     final class WallDrone {
         static let port: UInt16 = 1935
-        let source = WallSource(id: "dron", name: "Dron", isPhone: false)
+        private(set) var sources: [WallSource] = []   // main thread
+        private var table: [Int: WallSource] = [:]     // this queue
         private let queue = DispatchQueue(label: "hrf.wall.drone")
         private var listener: NWListener?
-        private var session: RTMPSession?
+        private var sessions: [RTMPSession] = []
         private var running = false
+
+        static func path(_ number: Int) -> String { number == 1 ? "live/dron" : "live/dron\(number)" }
+
+        func add() {
+            let number = (1...9).first { n in !sources.contains { $0.drone == n } } ?? 9
+            let id = "dron\(number)"
+            let source = WallSource(id: id, name: WallNames.custom(id) ?? (number == 1 ? "Dron" : "Dron \(number)"), isPhone: false)
+            source.drone = number
+            sources.append(source)
+            queue.async { self.table[number] = source }
+            start()
+        }
+
+        func remove(_ id: String) {
+            guard let source = sources.first(where: { $0.id == id }) else { return }
+            sources.removeAll { $0.id == id }
+            queue.async {
+                self.table[source.drone] = nil
+                for session in self.sessions where session.source === source { session.close() }
+                self.sessions.removeAll { $0.source === source }
+            }
+            if sources.isEmpty { stop() }
+        }
 
         func start() {
             queue.async {
@@ -199,8 +322,8 @@
                 self.running = false
                 self.listener?.cancel()
                 self.listener = nil
-                self.session?.close()
-                self.session = nil
+                self.sessions.forEach { $0.close() }
+                self.sessions.removeAll()
             }
         }
 
@@ -211,9 +334,19 @@
             guard let listener = try? NWListener(using: parameters, on: port) else { return }
             listener.newConnectionHandler = { [weak self] connection in
                 guard let self else { return }
-                self.session?.close()   // the newest sender wins: a controller that reconnects
-                let session = RTMPSession(connection, source: self.source, queue: self.queue)
-                self.session = session
+                self.sessions.removeAll(where: \.closed)
+                let session = RTMPSession(connection, queue: self.queue)
+                session.claim = { [weak self, weak session] path in
+                    guard let self, let session else { return nil }
+                    let number = Int(path.reversed().prefix { $0.isNumber }.reversed().map(String.init).joined()) ?? 1
+                    // An address nobody asked for goes to the only drone there is.
+                    guard let source = self.table[number] ?? (self.table.count == 1 ? self.table.values.first : nil)
+                    else { return nil }
+                    // The newest sender wins: a controller that reconnects.
+                    for old in self.sessions where old !== session && old.source === source { old.close() }
+                    return source
+                }
+                self.sessions.append(session)
                 session.start()
             }
             listener.stateUpdateHandler = { [weak self] state in
@@ -226,8 +359,10 @@
             listener.start(queue: queue)
         }
 
-        /// This device's address on the Wi-Fi, for the controller.
-        static var address: String? {
+        /// This device's address for the controller: its Wi-Fi or, sharing its data, its own network.
+        static var address: String? { address(on: "bridge") ?? address(on: "en0") }
+
+        private static func address(on wanted: String) -> String? {
             var list: UnsafeMutablePointer<ifaddrs>?
             guard getifaddrs(&list) == 0 else { return nil }
             defer { freeifaddrs(list) }
@@ -235,7 +370,7 @@
             while let current = item {
                 defer { item = current.pointee.ifa_next }
                 guard let address = current.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
-                    String(cString: current.pointee.ifa_name) == "en0"
+                    String(cString: current.pointee.ifa_name).hasPrefix(wanted)
                 else { continue }
                 var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 if getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
@@ -257,17 +392,19 @@
         }
 
         private let connection: NWConnection
-        private let source: WallSource
+        private(set) var source: WallSource?
+        /// Which drone publishes at this address; nil refuses it.
+        var claim: ((String) -> WallSource?)?
+        private var app = ""
         private let queue: DispatchQueue
         private var streams: [Int: Stream] = [:]
         private var chunk = 128
         private var received = 0
         private var acknowledged = 0
-        private var closed = false
+        private(set) var closed = false
 
-        init(_ connection: NWConnection, source: WallSource, queue: DispatchQueue) {
+        init(_ connection: NWConnection, queue: DispatchQueue) {
             self.connection = connection
-            self.source = source
             self.queue = queue
         }
 
@@ -382,9 +519,9 @@
             guard body.count > 5, body[0] & 0x80 == 0, body[0] & 0x0F == 7 else { return }
             let content = Data(body.dropFirst(5))
             if body[1] == 0 {
-                source.configuration(content)
+                source?.configuration(content)
             } else if body[1] == 1 {
-                source.show(content, key: body[0] >> 4 == 1)
+                source?.show(content, key: body[0] >> 4 == 1)
             }
         }
 
@@ -399,6 +536,7 @@
             let number = Data(bytes[(3 + length)..<(3 + length + 9)])   // the transaction, sent back as it came
             switch name {
             case "connect":
+                app = Self.value("app", in: bytes) ?? ""
                 message(type: 5, Self.big32(2_500_000))
                 message(type: 6, Self.big32(2_500_000) + Data([2]))
                 message(type: 1, Self.big32(4096))
@@ -408,6 +546,20 @@
             case "createStream":
                 message(type: 20, Self.text("_result") + number + Data([5]) + Self.double(1), stream: 0)
             case "publish":
+                // After the number: null, then the stream's name.
+                var at = 3 + length + 9
+                if at < bytes.count, bytes[at] == 5 { at += 1 }
+                var stream = ""
+                if at + 3 <= bytes.count, bytes[at] == 2 {
+                    let size = Int(bytes[at + 1]) << 8 | Int(bytes[at + 2])
+                    if at + 3 + size <= bytes.count { stream = String(decoding: bytes[(at + 3)..<(at + 3 + size)], as: UTF8.self) }
+                }
+                let path = (app + "/" + stream).split(separator: "?").first.map(String.init) ?? ""
+                source = claim?(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+                guard source != nil else {
+                    close()
+                    return
+                }
                 let zero = Self.double(0)
                 var out = Self.text("onStatus")
                 out.append(zero)
@@ -417,6 +569,19 @@
             case "deleteStream", "FCUnpublish": break
             default: break
             }
+        }
+
+        /// A text property of an AMF0 object, found by its name.
+        private static func value(_ name: String, in bytes: [UInt8]) -> String? {
+            let key = [0, UInt8(name.utf8.count)] + Array(name.utf8) + [2]
+            guard bytes.count > key.count + 2 else { return nil }
+            for start in 0..<(bytes.count - key.count - 2) where Array(bytes[start..<(start + key.count)]) == key {
+                let at = start + key.count
+                let size = Int(bytes[at]) << 8 | Int(bytes[at + 1])
+                guard at + 2 + size <= bytes.count else { return nil }
+                return String(decoding: bytes[(at + 2)..<(at + 2 + size)], as: UTF8.self)
+            }
+            return nil
         }
 
         private static func text(_ value: String) -> Data {

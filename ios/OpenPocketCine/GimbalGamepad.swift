@@ -8,6 +8,7 @@ typealias GimbalGamepadBridge = OpenCineCameraControls.GimbalGamepadBridge<AppMo
 /// The shared gamepad driving this app's camera session.
 extension AppModel: GimbalGamepadHost {
     var gamepadCanDrive: Bool {
+        if operatorHolds { return false }
         if session.isLocked { return false }
         if session.isBrowsingMedia { return false }
         if shell.cover != nil { return false }

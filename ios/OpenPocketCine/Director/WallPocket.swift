@@ -1,6 +1,7 @@
 #if !targetEnvironment(macCatalyst)
     import MonitorUI
     import OpenCineAppKit
+    import OpenCineCameraVocabulary
     import OpenPocketViewCore
     import SwiftUI
 
@@ -10,25 +11,65 @@
         static let model = AppModel(connects: true)
     }
 
-    /// The Pocket on the wall. It joins the Wi-Fi of the drone and the phones (Multiview's own
-    /// station mode), so one device directs them all; touched, it opens its complete monitor.
+    /// The Pockets on the wall. They join the Wi-Fi of the drones and the phones (Multiview's own
+    /// station mode), so one device directs them all; touched, each opens its complete monitor.
     @MainActor final class WallPocket: ObservableObject {
-        static let slot = 0
+        struct Slot: Identifiable, Equatable { var id: Int }
+
         private static let network = "hrf.wall-wifi"
+        private static let shares = "hrf.wall-shares-data"
 
         let session = MultiviewSession()
-        @Published var live = false
+        /// The Pocket whose complete monitor is open.
+        @Published var live: Slot?
+        @Published private(set) var networks: [String] = []
+        @Published private(set) var searching = false
+        @Published private(set) var searchProblem: String?
+        private var search: Task<Void, Never>?
         private var running = false
-        /// The camera of last time comes back by itself, once.
+        /// The cameras of last time come back by themselves, once.
         private var returning = true
 
         var savedNetwork: String { UserDefaults.standard.string(forKey: Self.network) ?? "" }
+        /// This device shares its mobile data and everything else joins it.
+        var sharesData: Bool { UserDefaults.standard.bool(forKey: Self.shares) }
         static var remembered: Bool { UserDefaults.standard.string(forKey: network)?.isEmpty == false }
 
-        var tile: MultiviewSession.Tile { session.tiles[Self.slot] }
-        var member: MultiviewMember<MultiviewSession.Tile.Camera> { tile.member }
-        var present: Bool { member.camera != nil }
-        var recording: Bool { tile.recordingActive == true }
+        static var wifi: (name: String, password: String)? {
+            guard let name = UserDefaults.standard.string(forKey: network), !name.isEmpty else { return nil }
+            let hotspot = UserDefaults.standard.bool(forKey: shares)
+            return (name, MultiviewNetworkStore.load(ssid: name, hotspot: hotspot)?.password ?? "")
+        }
+
+        /// The occupied places, in order.
+        var slots: [Int] { session.tiles.indices.filter { session.tiles[$0].member.camera != nil } }
+        var recording: Bool { slots.contains { session.tiles[$0].recordingActive == true } }
+
+        func id(_ slot: Int) -> String { "pocket-" + (session.tiles[slot].camera?.id.uuidString ?? String(slot)) }
+
+        func name(_ slot: Int) -> String {
+            if let custom = WallNames.custom(id(slot)) { return custom }
+            let model = session.tiles[slot].camera?.model.name ?? "Pocket"
+            let short = model.replacingOccurrences(of: "DJI ", with: "").replacingOccurrences(of: "Osmo ", with: "")
+            let same = slots.filter { session.tiles[$0].camera?.model.name == session.tiles[slot].camera?.model.name }
+            guard same.count > 1, let place = same.firstIndex(of: slot) else { return short }
+            return "\(short) · \(place + 1)"
+        }
+
+        func rename(_ slot: Int, _ text: String) {
+            WallNames.set(text, for: id(slot))
+            objectWillChange.send()
+        }
+
+        func warnings(_ slot: Int) -> [String] {
+            let status = session.tiles[slot].settings
+            var out: [String] = []
+            if (1...20).contains(status.batteryPercent), !status.charging { out.append("Batería \(status.batteryPercent) %") }
+            let free = status.sdTotalMb > 0 ? status.sdFreeMb : status.storageFreeMb
+            let total = status.sdTotalMb > 0 ? status.sdTotalMb : status.storageTotalMb
+            if total > 0, free < 5_000 { out.append("Quedan " + String(format: "%.1f", Double(max(0, free)) / 1_000) + " GB") }
+            return out
+        }
 
         func start() {
             guard !running else { return }
@@ -37,49 +78,128 @@
             PocketApp.model.openMultiview()
             session.start()
             if !savedNetwork.isEmpty {
+                session.selectNetworkSource(hotspot: sharesData)
                 session.selectNetwork(savedNetwork)
                 if !session.password.isEmpty { Task { _ = await session.configureNetwork() } }
             }
         }
 
-        func join(_ name: String, password: String) async {
-            session.selectNetwork(name)
-            session.password = password
-            if await session.configureNetwork() { UserDefaults.standard.set(name, forKey: Self.network) }
+        // MARK: the Wi-Fi
+
+        /// The Pocket itself looks for the networks near it: iOS does not tell an app their names.
+        func findNetworks() {
+            guard !searching, slots.isEmpty else { return }
+            searching = true
+            searchProblem = nil
+            networks = []
+            search = Task {
+                do {
+                    try await session.scanNetworks { [weak self] name in
+                        guard let self, !name.isEmpty, !self.networks.contains(name) else { return }
+                        self.networks.append(name)
+                    }
+                    if networks.isEmpty { searchProblem = "No ha encontrado ninguno. Escríbelo tú." }
+                } catch is CancellationError {
+                } catch {
+                    if networks.isEmpty { searchProblem = "No se ha podido buscar. Enciende la Pocket, déjala cerca y acepta en su pantalla." }
+                }
+                searching = false
+            }
         }
 
-        func savedPassword(_ name: String) -> String {
-            MultiviewNetworkStore.load(ssid: name, hotspot: false)?.password ?? ""
+        func stopSearching() { search?.cancel() }
+
+        func join(_ name: String, password: String, sharing: Bool) async {
+            // A search still has to give the Pocket its own Wi-Fi back.
+            stopSearching()
+            await search?.value
+            search = nil
+            session.selectNetworkSource(hotspot: sharing)
+            session.selectNetwork(name)
+            session.password = password
+            if await session.configureNetwork() {
+                UserDefaults.standard.set(name, forKey: Self.network)
+                UserDefaults.standard.set(sharing, forKey: Self.shares)
+            }
         }
+
+        /// Asks for the Wi-Fi again; only with no Pocket on the wall.
+        func changeNetwork() {
+            guard slots.isEmpty else { return }
+            session.selectNetworkSource(hotspot: sharesData)
+        }
+
+        func savedPassword(_ name: String, sharing: Bool) -> String {
+            MultiviewNetworkStore.load(ssid: name, hotspot: sharing)?.password ?? ""
+        }
+
+        // MARK: the cameras
 
         func add(_ row: String) {
             returning = false
-            session.coordinator.enqueueAdd(pickerRow: row, slot: Self.slot)
+            guard let slot = session.tiles.indices.first(where: { session.tiles[$0].member.camera == nil && !session.tiles[$0].connecting })
+            else { return }
+            session.coordinator.enqueueAdd(pickerRow: row, slot: slot)
         }
 
-        func remove() { _ = session.coordinator.remove(slot: Self.slot) }
+        func remove(_ slot: Int) { _ = session.coordinator.remove(slot: slot) }
 
-        func retry() { Task { await session.coordinator.reconnect(slot: Self.slot) } }
+        func retry(_ slot: Int) { Task { await session.coordinator.reconnect(slot: slot) } }
 
         func tick() {
-            guard running, returning, !present, session.coordinator.lastCamerasFound > 0 else { return }
+            guard running, returning, slots.isEmpty, session.coordinator.lastCamerasFound > 0 else { return }
             returning = false
             session.coordinator.reconnectLastCameras()
         }
 
-        func open() { if session.coordinator.openLiveView(slot: Self.slot) { live = true } }
+        func open(_ slot: Int) { if session.coordinator.openLiveView(slot: slot) { live = Slot(id: slot) } }
 
         func record(_ on: Bool) {
-            guard present, recording != on else { return }
-            let context = session.coordinator.recordContext(slot: Self.slot)
-            guard context.canConfirm, context.stopping != on else { return }
-            Task { await session.coordinator.record(context.plan, together: false) }
+            Task {
+                for slot in slots where (session.tiles[slot].recordingActive == true) != on {
+                    let context = session.coordinator.recordContext(slot: slot)
+                    guard context.canConfirm, context.stopping != on else { continue }
+                    await session.coordinator.record(context.plan, together: false)
+                }
+            }
         }
 
-        /// Gives the Pocket back its own Wi-Fi.
+        /// The same whites, size and speed for every Pocket that offers them. One after another:
+        /// the stage lends its settings to one editor at a time.
+        func match(kelvin: Int?, size: String?, rate: Int?) async {
+            for slot in slots where session.tiles[slot].recordingActive != true {
+                let tile = session.tiles[slot]
+                guard tile.liveModel == nil, let editor = session.openCameraSettings(tile)?.session else { continue }
+                if let kelvin {
+                    if kelvin == 0 { editor.setWhiteBalanceAuto() } else { editor.setWhiteBalanceCustom(kelvin: kelvin, tint: 0) }
+                }
+                let status = tile.settings
+                if size != nil || rate != nil {
+                    let now = status.videoFormat
+                    let fits = status.availableVideoFormats.filter { format in
+                        let sizeFits = size.map { Self.isSize(format.resolution.label, $0) } ?? (format.resolution == now?.resolution)
+                        let rateFits = rate.map { format.frameRate.fps == $0 } ?? (format.frameRate == now?.frameRate)
+                        return sizeFits && rateFits
+                    }
+                    if let pick = fits.first(where: { $0.resolution == now?.resolution }) ?? fits.first, pick != now {
+                        editor.setVideoFormat(resolution: pick.resolution, frameRate: pick.frameRate)
+                    }
+                }
+                try? await Task.sleep(for: .seconds(2))
+                session.closeCameraSettings()
+            }
+        }
+
+        private static func isSize(_ label: String, _ wanted: String) -> Bool {
+            wanted == "4K" ? label.hasPrefix("4K") : label.contains("1080") || label.hasPrefix("FHD") || label.hasPrefix("HD")
+        }
+
+        /// Gives the Pockets back their own Wi-Fi.
         func close() async {
             guard running else { return }
-            live = false
+            stopSearching()
+            await search?.value
+            live = nil
             _ = await session.closeStage()
             running = false
             PocketApp.model.closeMultiview()
@@ -88,17 +208,20 @@
 
     struct WallPocketTile: View {
         @ObservedObject var pocket: WallPocket
+        var slot: Int
         @State private var welcome = false
+        @State private var naming = false
+        @State private var newName = ""
 
         var body: some View {
-            let tile = pocket.tile
+            let tile = pocket.session.tiles[slot]
             ZStack {
                 Color(white: 0.05)
-                pocket.session.picture(slot: WallPocket.slot, fill: false).opacity(tile.hasPicture ? 1 : 0)
-                if !tile.hasPicture || pocket.member.failureMessage != nil { waiting }
+                pocket.session.picture(slot: slot, fill: false).opacity(tile.hasPicture ? 1 : 0)
+                if !tile.hasPicture || tile.member.failureMessage != nil { waiting(tile) }
                 if welcome {
                     VStack(spacing: 12) {
-                        BrandMark(width: 240)
+                        BrandMark(width: 220)
                         Label("Conectada", systemImage: "checkmark.circle.fill")
                             .font(.title3.weight(.semibold)).foregroundStyle(.green)
                     }
@@ -117,106 +240,231 @@
                 }
             }
             .clipped()
-            .overlay(alignment: .bottom) {
-                Text("POCKET").font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 7)).padding(8)
-            }
-            .overlay(alignment: .topTrailing) {
-                if pocket.recording {
-                    Text("● REC").font(.caption.weight(.semibold))
-                        .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(PhoneStyle.rec, in: RoundedRectangle(cornerRadius: 7)).padding(8)
-                }
-            }
+            .modifier(
+                WallLabels(
+                    name: pocket.name(slot), clock: tile.recordingActive == true ? "REC" : nil,
+                    warnings: pocket.warnings(slot)))
             .contentShape(Rectangle())
-            .onTapGesture { pocket.open() }
+            .onTapGesture { pocket.open(slot) }
+            .overlay(alignment: .bottomTrailing) {
+                Menu {
+                    Button("Cambiar el nombre", systemImage: "pencil") {
+                        newName = pocket.name(slot)
+                        naming = true
+                    }
+                    Button("Quitar", systemImage: "xmark", role: .destructive) { pocket.remove(slot) }
+                        .disabled(tile.recordingActive == true)
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 36).background(.black.opacity(0.6), in: Capsule())
+                }
+                .accessibilityLabel("Opciones de \(pocket.name(slot))")
+                .padding(6)
+            }
+            .alert("Nombre de esta cámara", isPresented: $naming) {
+                TextField("Nombre", text: $newName)
+                Button("Guardar") { pocket.rename(slot, newName) }
+                Button("Cancelar", role: .cancel) {}
+            }
         }
 
-        @ViewBuilder private var waiting: some View {
+        private func waiting(_ tile: MultiviewSession.Tile) -> some View {
             VStack(spacing: 10) {
-                if let failure = pocket.member.failureMessage {
+                if let failure = tile.member.failureMessage {
                     Text("La Pocket no se ha conectado").font(.headline)
                     Text(failure).font(.footnote).foregroundStyle(.secondary)
                     HStack {
-                        Button("Reintentar") { pocket.retry() }
-                        Button("Quitar") { pocket.remove() }
+                        Button("Reintentar") { pocket.retry(slot) }
+                        Button("Quitar") { pocket.remove(slot) }
                     }
                     .buttonStyle(.bordered)
                 } else {
-                    BrandMark(width: 240)
+                    BrandMark(width: 220)
                     Text("Conectando con la Pocket…").font(.headline)
-                    Text("Si la Pocket pregunta en su pantalla, acepta.").font(.footnote).foregroundStyle(.secondary)
-                    Text(pocket.member.status).font(.caption).foregroundStyle(.tertiary)
+                    Text("Si la Pocket enseña HRF, acepta.").font(.footnote).foregroundStyle(.secondary)
+                    Text(tile.member.status).font(.caption).foregroundStyle(.tertiary)
                 }
             }
             .multilineTextAlignment(.center)
-            .padding(16)
+            .minimumScaleFactor(0.6)
+            .padding(12)
         }
     }
 
     /// Two steps: the Wi-Fi everything shares, then which Pocket.
     struct WallPocketSheet: View {
         @ObservedObject var pocket: WallPocket
+        var full: Bool
         var done: () -> Void
+        @State private var sharing = false
         @State private var name = ""
         @State private var password = ""
+        @State private var reading = false
+        @State private var joining = false
+
+        private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
         var body: some View {
             let session = pocket.session
             NavigationStack {
                 Form {
-                    Section {
-                        BrandMark().frame(maxWidth: .infinity)
-                    }
-                    .listRowBackground(Color.clear)
-                    if !session.networkConfigured {
-                        Section {
-                            TextField("Nombre del wifi", text: $name)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            SecureField("Clave del wifi", text: $password)
-                            Button(session.configuringNetwork ? "Comprobando…" : "Usar este wifi") {
-                                Task { await pocket.join(name.trimmingCharacters(in: .whitespaces), password: password) }
-                            }
-                            .disabled(name.isEmpty || session.configuringNetwork)
-                        } header: {
-                            Text("1. El wifi de todos")
-                        } footer: {
-                            Text(session.networkSetupError
-                                ?? "Escribe el wifi en el que está ahora este aparato. La Pocket entrará en él, junto al dron y los móviles. Solo se pide la primera vez.")
-                        }
-                    } else {
-                        Section {
-                            let rows = session.coordinator.pickerRows()
-                            if rows.isEmpty {
-                                HStack(spacing: 12) {
-                                    ProgressView()
-                                    Text("Buscando… Enciende la Pocket y déjala cerca.")
-                                }
-                            }
-                            ForEach(rows) { row in
-                                Button(row.title) {
-                                    pocket.add(row.id)
-                                    done()
-                                }
-                                .disabled(!row.enabled)
-                            }
-                        } header: {
-                            Text("2. Toca tu Pocket")
-                        } footer: {
-                            Text("Si la Pocket pregunta en su pantalla, acepta.")
-                        }
-                    }
+                    Section { BrandMark().frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
+                    if session.networkConfigured { cameras } else { wifi }
                 }
-                .navigationTitle("Añadir la Pocket")
+                .navigationTitle("Añadir una Pocket")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar", action: done) } }
             }
             .preferredColorScheme(.dark)
             .onAppear {
+                sharing = pocket.sharesData
                 name = pocket.savedNetwork
-                password = name.isEmpty ? "" : pocket.savedPassword(name)
+                password = name.isEmpty ? "" : pocket.savedPassword(name, sharing: sharing)
             }
+            .onDisappear { pocket.stopSearching() }
+            .sheet(isPresented: $reading) {
+                NavigationStack {
+                    WifiCodeReader { found, key in
+                        name = found
+                        password = key
+                        reading = false
+                    }
+                    .ignoresSafeArea()
+                    .navigationTitle("Enfoca el QR del wifi")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { reading = false } } }
+                }
+            }
+        }
+
+        @ViewBuilder private var wifi: some View {
+            let session = pocket.session
+            Section {
+                Picker("Dónde estáis", selection: $sharing) {
+                    Text("Hay wifi o router").tag(false)
+                    Text("Comparto mis datos").tag(true)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("1. El wifi de todos")
+            } footer: {
+                Text(
+                    sharing
+                        ? "En Ajustes › Punto de acceso personal, activa «Permitir a otros conectarse» y vuelve aquí enseguida. El nombre es el de este \(device); la clave sale en esa pantalla."
+                        : "El wifi en el que está ahora este \(device). La Pocket entrará en él. Solo se pide la primera vez.")
+            }
+            Section {
+                Button { pocket.findNetworks() } label: {
+                    HStack {
+                        Label(pocket.searching ? "Buscando con la Pocket…" : "Buscar wifis cercanos", systemImage: "wifi")
+                        if pocket.searching { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(pocket.searching || joining)
+                ForEach(pocket.networks, id: \.self) { network in
+                    Button {
+                        name = network
+                        password = pocket.savedPassword(network, sharing: sharing)
+                    } label: {
+                        HStack {
+                            Text(network)
+                            Spacer()
+                            if network == name { Image(systemName: "checkmark").foregroundStyle(PhoneStyle.amber) }
+                        }
+                    }
+                }
+                Button { reading = true } label: { Label("Leer un QR de wifi", systemImage: "qrcode.viewfinder") }
+            } footer: {
+                Text(pocket.searchProblem ?? "Buscar tarda hasta medio minuto. Para el QR: en otro iPhone, app Contraseñas › Wifi › tu wifi › Mostrar código QR.")
+            }
+            Section {
+                TextField("Nombre del wifi", text: $name)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Clave del wifi", text: $password)
+                Button(joining || session.configuringNetwork ? "Un momento…" : "Usar este wifi") {
+                    joining = true
+                    Task {
+                        await pocket.join(name.trimmingCharacters(in: .whitespaces), password: password, sharing: sharing)
+                        joining = false
+                    }
+                }
+                .bold()
+                .disabled(name.isEmpty || joining || session.configuringNetwork)
+            } footer: {
+                if let problem = session.networkSetupError { Text(problem).foregroundStyle(.red) }
+            }
+        }
+
+        @ViewBuilder private var cameras: some View {
+            let rows = pocket.session.coordinator.pickerRows()
+            Section {
+                if full {
+                    Text("Ya hay seis aparatos. Quita uno para añadir otro.")
+                } else {
+                    if rows.isEmpty {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Buscando… Enciende la Pocket y déjala cerca.")
+                        }
+                    }
+                    ForEach(rows) { row in
+                        Button(row.title) {
+                            pocket.add(row.id)
+                            done()
+                        }
+                        .disabled(!row.enabled)
+                    }
+                }
+            } header: {
+                Text("2. Toca tu Pocket")
+            } footer: {
+                Text("Si la Pocket enseña HRF en su pantalla, acepta.")
+            }
+            if pocket.slots.isEmpty {
+                Section {
+                    LabeledContent("Wifi", value: pocket.session.coordinator.ssid)
+                    Button("Cambiar de wifi") { pocket.changeNetwork() }
+                }
+            }
+        }
+    }
+
+    /// The Pocket's complete monitor over the wall, with who moves it: the director or its operator.
+    struct WallPocketMonitor: View {
+        @ObservedObject var pocket: WallPocket
+
+        var body: some View {
+            Color.clear
+                .fullScreenCover(item: $pocket.live, onDismiss: { pocket.session.coordinator.closeLiveView() }) { slot in
+                    WallPocketLive(pocket: pocket, slot: slot.id)
+                }
+        }
+    }
+
+    private struct WallPocketLive: View {
+        @ObservedObject var pocket: WallPocket
+        var slot: Int
+        @State private var held = false
+
+        var body: some View {
+            pocket.session.liveView(slot: slot) { pocket.live = nil }
+                .environment(\.font, MonitorTheme.font(16))
+                .overlay(alignment: .bottomLeading) {
+                    Button {
+                        held.toggle()
+                        if held { pocket.session.tiles[slot].liveModel?.endGimbalStick() }
+                        pocket.session.tiles[slot].liveModel?.operatorHolds = held
+                    } label: {
+                        Label(held ? "Tomo yo la cámara" : "La mueves tú", systemImage: held ? "hand.raised.fill" : "gamecontroller.fill")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(held ? PhoneStyle.amber : Color.black.opacity(0.6), in: Capsule())
+                            .foregroundStyle(held ? .black : .white)
+                    }
+                    .accessibilityHint(held ? "Vuelves a moverla con el mando" : "Se la dejas al operador; los ajustes siguen siendo tuyos")
+                    .padding(.leading, 14).padding(.bottom, 74)
+                }
+                .preferredColorScheme(.dark)
         }
     }
 #endif

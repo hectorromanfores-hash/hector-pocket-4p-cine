@@ -1,41 +1,66 @@
 #if !targetEnvironment(macCatalyst)
     import AVFoundation
-    import MonitorUI
-    import OpenCineAppKit
     import SwiftUI
     import UIKit
+    import WebKit
 
     @MainActor final class WallModel: ObservableObject {
-        @Published private(set) var phones: [WallSource] = []
-        @Published var droneOn = false {
-            didSet {
-                guard droneOn != oldValue else { return }
-                if droneOn { drone.start() } else { drone.stop() }
+        static let limit = 6
+
+        /// One place on the wall.
+        enum Place: Identifiable {
+            case pocket(Int)
+            case source(WallSource)
+
+            var id: String {
+                switch self {
+                case .pocket(let slot): "pocket-\(slot)"
+                case .source(let source): source.id
+                }
             }
         }
+
+        @Published private(set) var phones: [WallSource] = []
+        @Published private(set) var guests: [WallGuest] = []
+        @Published private(set) var requests: [WallRequest] = []
         @Published var big: String?
         @Published private(set) var pocket: WallPocket?
         @Published private(set) var leaving = false
-        let drone = WallDrone()
+        @Published private(set) var matching = false
+        @Published var notice: String?
+        let drones = WallDrone()
         private let server = WallPhones()
 
         init() {
             server.changed = { [weak self] sources in
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.phones = sources
-                    if let big = self.big, big != "dron", !sources.contains(where: { $0.id == big }) { self.big = nil }
+                    self?.phones = sources
+                    self?.tidy()
                 }
+            }
+            server.asked = { [weak self] requests in
+                MainActor.assumeIsolated { self?.requests = requests }
             }
         }
 
-        var sources: [WallSource] { (droneOn ? [drone.source] : []) + phones }
+        var sources: [WallSource] { drones.sources + filming }
+        var places: [Place] { (pocket?.slots ?? []).map(Place.pocket) + sources.map(Place.source) }
+        var filming: [WallSource] { phones + guests.filter { $0.accepted }.map { $0.source } }
+        var full: Bool { places.count >= Self.limit }
+        var pocketCount: Int { pocket?.slots.count ?? 0 }
+        var anyRecording: Bool { filming.contains(where: \.recording) || pocket?.recording == true }
+
+        private func tidy() {
+            if let big, !sources.contains(where: { $0.id == big }) { self.big = nil }
+            server.setLimit(Self.limit - (places.count - phones.count))
+        }
 
         func start() {
             UIApplication.shared.isIdleTimerDisabled = true
             server.start()
-            if droneOn { drone.start() }
+            if !drones.sources.isEmpty { drones.start() }
             if pocket == nil, WallPocket.remembered { usePocket() }
+            tidy()
         }
 
         @discardableResult func usePocket() -> WallPocket {
@@ -46,10 +71,12 @@
             return made
         }
 
-        /// The Pocket goes back to its own Wi-Fi before the wall closes.
+        /// The Pockets go back to their own Wi-Fi before the wall closes.
         func close(then leave: @escaping () -> Void) {
             guard !leaving else { return }
             leaving = true
+            guests.forEach { $0.close() }
+            guests = []
             Task {
                 await pocket?.close()
                 pocket = nil
@@ -61,40 +88,119 @@
         func stop() {
             UIApplication.shared.isIdleTimerDisabled = false
             server.stop()
-            drone.stop()
+            drones.stop()
         }
 
         func tick() {
             sources.forEach { $0.checkLive() }
             pocket?.tick()
+            tidy()
             objectWillChange.send()
         }
 
-        var pocketShown: Bool { pocket?.present ?? false }
-        var anyRecording: Bool { phones.contains(where: \.recording) || pocket?.recording == true }
+        func addDrone() {
+            guard !full else { return }
+            drones.add()
+            tidy()
+            objectWillChange.send()
+        }
+
+        func answer(_ request: WallRequest, allow: Bool) {
+            if let guest = guests.first(where: { $0.source.id == request.id }) {
+                guest.answer(allow)
+                requests.removeAll { $0.id == request.id }
+                if !allow { drop(guest) }
+            } else {
+                server.answer(request.id, allow: allow)
+            }
+            tidy()
+        }
+
+        /// A link for one person; it stays good while this screen is open.
+        func invite() -> WallGuest? {
+            if let free = guests.first(where: { !$0.accepted }) { return free }
+            guard !full, let guest = WallGuest(number: guests.count + 1) else { return nil }
+            guest.changed = { [weak self] in self?.objectWillChange.send() }
+            guest.asks = { [weak self] guest in
+                guard let self, !self.requests.contains(where: { $0.id == guest.source.id }) else { return }
+                self.requests.append(WallRequest(id: guest.source.id, name: guest.source.name))
+            }
+            guests.append(guest)
+            return guest
+        }
+
+        private func drop(_ guest: WallGuest) {
+            guest.close()
+            guests.removeAll { $0 === guest }
+        }
+
+        func remove(_ source: WallSource) {
+            if source.drone > 0 {
+                drones.remove(source.id)
+            } else if let guest = guests.first(where: { $0.source === source }) {
+                drop(guest)
+            } else {
+                server.dismiss(source.id)
+            }
+            big = nil
+            tidy()
+            objectWillChange.send()
+        }
 
         func recordAll() {
             let on = !anyRecording
-            phones.forEach { $0.command?(["cmd": "record", "on": on]) }
+            filming.forEach { $0.command?(["cmd": "record", "on": on]) }
             pocket?.record(on)
+        }
+
+        func message(_ text: String) { filming.forEach { $0.command?(["cmd": "message", "text": text]) } }
+
+        /// The same whites, size and speed on every camera that offers them. Not while it records.
+        func match(kelvin: Int?, size: String?, rate: Int?) {
+            guard !matching else { return }
+            matching = true
+            for source in phones where !source.recording {
+                if let size { source.command?(["cmd": "set", "key": "res", "text": source.offer("res", like: size) ?? size]) }
+                if let rate { source.command?(["cmd": "set", "key": "fps", "text": String(rate)]) }
+                if let kelvin { source.command?(["cmd": "set", "key": "wb", "text": kelvin == 0 ? "" : String(kelvin)]) }
+            }
+            Task {
+                await pocket?.match(kelvin: kelvin, size: size, rate: rate)
+                matching = false
+                notice = "Cámaras igualadas. Mira en cada una que haya cogido los ajustes."
+            }
         }
     }
 
-    /// The Pocket, the drone and the phones at once. Touch one to see it large with its settings.
+    enum WallMessages {
+        static let ready = [
+            "Prepárate", "Acércate", "Aléjate", "Más a la izquierda", "Más a la derecha", "Sube la cámara", "Baja la cámara",
+            "Quieto", "Sigue a la persona", "Muy bien, sigue así", "Corta",
+        ]
+    }
+
+    /// The Pockets, the drones and the phones at once. Touch one to see it large with its settings.
     struct WallScreen: View {
         var leave: () -> Void
         @StateObject private var model = WallModel()
         @Environment(\.scenePhase) private var scenePhase
-        @State private var help = false
-        @State private var addingPocket = false
+        @State private var sheet: Sheet?
+        @State private var guest: WallGuest?
+        @State private var writing = false
+        @State private var text = ""
         private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+        private enum Sheet: String, Identifiable {
+            case pocket, phone, guest, match
+            var id: String { rawValue }
+        }
 
         var body: some View {
             VStack(spacing: 0) {
                 bar
                 GeometryReader { box in content(box.size) }
                 if let source = model.sources.first(where: { $0.id == model.big }) {
-                    WallControls(source: source) { model.big = nil }
+                    WallControls(source: source, remove: { model.remove(source) }) { model.big = nil }
                 }
             }
             .background(Color.black.ignoresSafeArea())
@@ -109,73 +215,124 @@
                 if phase == .active { model.start() } else if phase == .background { model.stop() }
             }
             .overlay {
-                if model.leaving {
-                    ProgressView("Devolviendo la Pocket a su wifi…").padding(24)
+                if model.leaving || model.matching {
+                    ProgressView(model.leaving ? "Devolviendo la Pocket a su wifi…" : "Igualando las cámaras…").padding(24)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
             }
-            .sheet(isPresented: $addingPocket) {
-                if let pocket = model.pocket { WallPocketSheet(pocket: pocket) { addingPocket = false } }
+            .overlay(alignment: .top) {
+                if let request = model.requests.first {
+                    asking(request)
+                } else if let notice = model.notice {
+                    Text(notice).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                        .padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.top, 60)
+                        .onTapGesture { model.notice = nil }
+                        .task {
+                            try? await Task.sleep(for: .seconds(4))
+                            model.notice = nil
+                        }
+                }
+            }
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .pocket:
+                    if let pocket = model.pocket { WallPocketSheet(pocket: pocket, full: model.full) { sheet = nil } }
+                case .phone: WallInviteSheet { sheet = nil }
+                case .guest: WallGuestSheet(guest: guest) { sheet = nil }
+                case .match: WallMatchSheet(apply: model.match) { sheet = nil }
+                }
             }
             .background { if let pocket = model.pocket { WallPocketMonitor(pocket: pocket) } }
-            .alert("Añadir un móvil", isPresented: $help) {
-                Button("Entendido", role: .cancel) {}
-            } message: {
-                Text("En el otro aparato, en este mismo wifi, abre HRF Director, elige Grabar y pulsa Permitir. Aparecerá aquí solo. Caben tres.")
+            .alert("Mensaje a los móviles", isPresented: $writing) {
+                TextField("Escribe el mensaje", text: $text)
+                Button("Enviar") {
+                    if !text.isEmpty { model.message(String(text.prefix(120))) }
+                    text = ""
+                }
+                Button("Cancelar", role: .cancel) { text = "" }
             }
+        }
+
+        private func asking(_ request: WallRequest) -> some View {
+            VStack(spacing: 12) {
+                Text("«\(request.name)» quiere conectarse").font(.headline)
+                HStack(spacing: 12) {
+                    Button("Rechazar", role: .destructive) { model.answer(request, allow: false) }
+                    Button("Aceptar") { model.answer(request, allow: true) }.tint(.green)
+                }
+                .buttonStyle(.borderedProminent)
+                if model.full { Text("Ya hay seis aparatos: quita uno antes.").font(.footnote) }
+            }
+            .padding(18)
+            .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 18))
+            .shadow(radius: 12)
+            .padding(.top, 56)
         }
 
         private var bar: some View {
             HStack(spacing: 10) {
-                Button("Inicio") { model.close(then: leave) }.disabled(model.leaving)
+                Button { model.close(then: leave) } label: { Label("Inicio", systemImage: "house.fill") }.disabled(model.leaving)
                 Spacer(minLength: 0)
-                if model.pocketShown {
-                    Button("Quitar Pocket") { model.pocket?.remove() }
-                } else {
-                    Button("Añadir Pocket") {
+                Menu {
+                    Button("Una Pocket", systemImage: "camera.fill") {
                         model.usePocket()
-                        addingPocket = true
+                        sheet = .pocket
+                    }
+                    Button("Un dron", systemImage: "airplane") { model.addDrone() }.disabled(model.full)
+                    Button("Un móvil con la app", systemImage: "iphone") { sheet = .phone }
+                    Button("Un invitado sin la app", systemImage: "link") {
+                        guest = model.invite()
+                        sheet = .guest
+                    }.disabled(model.full)
+                } label: {
+                    Label("Añadir", systemImage: "plus")
+                }
+                if !model.filming.isEmpty {
+                    Menu {
+                        ForEach(WallMessages.ready, id: \.self) { text in Button(text) { model.message(text) } }
+                        Button("Escribir otro…", systemImage: "keyboard") { writing = true }
+                    } label: {
+                        Label("Mensaje", systemImage: "text.bubble.fill")
                     }
                 }
-                Button(model.droneOn ? "Quitar dron" : "Ver dron") { model.droneOn.toggle() }
-                Button("Añadir móvil") { help = true }
-                if !model.phones.isEmpty || model.pocketShown {
+                if model.phones.count + model.pocketCount > 1 {
+                    Button { sheet = .match } label: { Label("Igualar", systemImage: "equal.circle.fill") }
+                }
+                if !model.filming.isEmpty || model.pocketCount > 0 {
                     Button(model.anyRecording ? "Parar todo" : "Grabar todo") { model.recordAll() }
                         .tint(model.anyRecording ? PhoneStyle.rec : PhoneStyle.amber)
                 }
             }
             .buttonStyle(.bordered)
+            .menuStyle(.button)
+            .labelStyle(WallBarLabel())
             .font(.subheadline.weight(.semibold))
             .lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
 
         @ViewBuilder private func content(_ size: CGSize) -> some View {
-            let shown = model.sources.filter { model.big == nil || $0.id == model.big }
-            let pocket = model.big == nil && model.pocketShown ? model.pocket : nil
-            let count = shown.count + (pocket == nil ? 0 : 1)
-            if count == 0 {
+            let places = model.places.filter { model.big == nil || $0.id == model.big }
+            if places.isEmpty {
                 VStack(spacing: 10) {
                     Text("Esperando a las cámaras").font(.title2.bold())
-                    Text("Pulsa «Añadir Pocket», «Ver dron» o «Añadir móvil».").foregroundStyle(.secondary)
+                    Text("Pulsa «Añadir» y elige: Pocket, dron o móvil.").foregroundStyle(.secondary)
                     BrandMark(width: 220).padding(.top, 14)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let columns = count == 1 ? 1 : (size.width > size.height || count > 3 ? 2 : 1)
+                let count = places.count
+                let columns = count == 1 ? 1 : size.width > size.height ? (count > 4 ? 3 : 2) : (count > 3 ? 2 : 1)
                 let rows = (count + columns - 1) / columns
                 VStack(spacing: 3) {
                     ForEach(0..<rows, id: \.self) { row in
                         HStack(spacing: 3) {
-                            ForEach((row * columns)..<min(count, (row + 1) * columns), id: \.self) { place in
-                                if let pocket, place == 0 {
-                                    WallPocketTile(pocket: pocket)
-                                } else {
-                                    let source = shown[place - (pocket == nil ? 0 : 1)]
-                                    WallTile(source: source, large: model.big != nil) {
-                                        if count > 1 || source.isPhone { model.big = source.id }
-                                    }
-                                    .id(source.id)
+                            ForEach(places[(row * columns)..<min(count, (row + 1) * columns)]) { place in
+                                switch place {
+                                case .pocket(let slot):
+                                    if let pocket = model.pocket { WallPocketTile(pocket: pocket, slot: slot) }
+                                case .source(let source):
+                                    WallTile(source: source, large: model.big != nil) { model.big = source.id }
                                 }
                             }
                         }
@@ -185,16 +342,53 @@
         }
     }
 
-    /// The Pocket's complete monitor over the wall: gimbal, gamepad, follow and every setting.
-    private struct WallPocketMonitor: View {
-        @ObservedObject var pocket: WallPocket
+    /// Words on a wide screen, only the icon on a phone held upright.
+    private struct WallBarLabel: LabelStyle {
+        @Environment(\.horizontalSizeClass) private var width
+        func makeBody(configuration: Configuration) -> some View {
+            if width == .compact {
+                Label(configuration).labelStyle(.iconOnly)
+            } else {
+                HStack(spacing: 6) {
+                    configuration.icon
+                    configuration.title
+                }
+            }
+        }
+    }
 
-        var body: some View {
-            Color.clear
-                .fullScreenCover(isPresented: $pocket.live, onDismiss: { pocket.session.coordinator.closeLiveView() }) {
-                    pocket.session.liveView(slot: WallPocket.slot) { pocket.live = false }
-                        .environment(\.font, MonitorTheme.font(16))
-                        .preferredColorScheme(.dark)
+    /// A camera's name, whether it records and what is running out.
+    struct WallLabels: ViewModifier {
+        var name: String
+        var clock: String?
+        var warnings: [String]
+
+        func body(content: Content) -> some View {
+            content
+                .overlay(alignment: .bottom) {
+                    Text(name.uppercased()).font(.caption.weight(.semibold)).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 7)).padding(8)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let clock {
+                        Text("● " + clock).font(.caption.weight(.semibold)).monospacedDigit()
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(PhoneStyle.rec, in: RoundedRectangle(cornerRadius: 7)).padding(8)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(warnings, id: \.self) { warning in
+                            Label(warning, systemImage: "exclamationmark.triangle.fill").font(.caption.weight(.semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 9).padding(.vertical, 4)
+                                .background(PhoneStyle.amber, in: RoundedRectangle(cornerRadius: 7))
+                        }
+                    }
+                    .padding(8)
+                    .allowsHitTesting(false)
                 }
         }
     }
@@ -209,25 +403,21 @@
             GeometryReader { box in
                 ZStack {
                     Color(white: 0.05)
-                    WallPicture(layer: source.layer).opacity(source.live ? 1 : 0)
+                    if let web = source.web {
+                        WallPage(web: web).opacity(source.live ? 1 : 0).allowsHitTesting(false)
+                    } else {
+                        WallPicture(layer: source.layer).opacity(source.live ? 1 : 0)
+                    }
                     if !source.live { waiting }
                     if let mark { RoundedRectangle(cornerRadius: 4).stroke(PhoneStyle.amber, lineWidth: 2).frame(width: 66, height: 66).position(mark) }
                 }
-                .overlay(alignment: .bottom) {
-                    Text(source.name.uppercased()).font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 7)).padding(8)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if source.recording {
-                        Text("● " + WallControls.clock(source.elapsed)).font(.caption.weight(.semibold)).monospacedDigit()
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(PhoneStyle.rec, in: RoundedRectangle(cornerRadius: 7)).padding(8)
-                    }
-                }
+                .modifier(
+                    WallLabels(
+                        name: source.name, clock: source.recording ? WallControls.clock(source.elapsed) : nil,
+                        warnings: source.warnings))
                 .contentShape(Rectangle())
                 .onTapGesture { point in
-                    if !large { open() } else if source.isPhone { focus(point, box.size) }
+                    if !large { open() } else if source.isPhone, !source.guest { focus(point, box.size) }
                 }
             }
         }
@@ -241,11 +431,11 @@
                     Text("1. Conecta su mando a este mismo wifi.")
                     Text("2. En DJI Fly: ··· → Transmisión → directo → RTMP.")
                     Text("3. Escribe esta dirección:")
-                    Text(WallDrone.address.map { "rtmp://\($0):\(WallDrone.port)/live/dron" } ?? "Este aparato no está en ningún wifi")
+                    Text(WallDrone.address.map { "rtmp://\($0):\(WallDrone.port)/\(WallDrone.path(source.drone))" } ?? "Este aparato no está en ningún wifi")
                         .font(.body.monospaced().bold()).foregroundStyle(PhoneStyle.amber).textSelection(.enabled)
                     Text("4. 720P, Fluido, e inicia la retransmisión.")
                 }
-                .font(.subheadline).minimumScaleFactor(0.6).padding(16)
+                .font(.subheadline).minimumScaleFactor(0.5).padding(16)
             }
         }
 
@@ -261,10 +451,165 @@
         }
     }
 
+    /// How a phone that has the app gets here: a code for the Wi-Fi, then the app.
+    private struct WallInviteSheet: View {
+        var done: () -> Void
+        @State private var name = ""
+        @State private var password = ""
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section {
+                        if !name.isEmpty, let code = WifiCode.image(WifiCode.text(name: name, password: password)) {
+                            Image(uiImage: code).interpolation(.none).resizable().scaledToFit()
+                                .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .frame(maxWidth: 280).frame(maxWidth: .infinity)
+                                .accessibilityLabel("Código QR del wifi \(name)")
+                        }
+                        TextField("Nombre del wifi", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Clave del wifi", text: $password)
+                    } header: {
+                        Text("1. Que entre en tu wifi")
+                    } footer: {
+                        Text("Enfoca este código con la cámara normal del otro móvil y toca Conectarse. Quien lo enfoque entra en tu wifi: enséñalo solo a tu equipo.")
+                    }
+                    Section("2. En el otro móvil") {
+                        Text("Abre HRF Director y elige «Grabar con este iPhone».")
+                        Text("Pulsa Permitir. Aquí te saldrá un aviso para aceptarlo.")
+                    }
+                }
+                .navigationTitle("Añadir un móvil")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo", action: done) } }
+            }
+            .preferredColorScheme(.dark)
+            .onAppear {
+                guard let wifi = WallPocket.wifi else { return }
+                name = wifi.name
+                password = wifi.password
+            }
+        }
+    }
+
+    private struct WallGuestSheet: View {
+        var guest: WallGuest?
+        var done: () -> Void
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    if let guest {
+                        Section {
+                            if let code = WifiCode.image(guest.link.absoluteString) {
+                                Image(uiImage: code).interpolation(.none).resizable().scaledToFit()
+                                    .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                    .frame(maxWidth: 260).frame(maxWidth: .infinity)
+                                    .accessibilityLabel("Código QR del enlace de invitado")
+                            }
+                            ShareLink(item: guest.link, message: Text("Abre este enlace para grabar conmigo. Pulsa «Enseñar mi cámara» y permite la cámara y el micrófono.")) {
+                                Label("Mandar el enlace por WhatsApp", systemImage: "square.and.arrow.up").bold()
+                            }
+                        } footer: {
+                            Text("Que lo abra en Safari o Chrome. Necesita internet. Funciona mejor si está en tu mismo wifi.")
+                        }
+                        Section {
+                            Text("Cuando entre, te saldrá un aviso para aceptarlo.")
+                            Text("Sirve para una persona y mientras tengas abierta esta pantalla de dirigir.")
+                            Text("El vídeo se graba en su móvil, a 1080p como mucho. Al parar, tiene que pulsar «Guardar vídeo».")
+                        }
+                    } else {
+                        Text("Ya hay seis aparatos. Quita uno para invitar a otro.")
+                    }
+                }
+                .navigationTitle("Invitado sin la app")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo", action: done) } }
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private struct WallMatchSheet: View {
+        var apply: (Int?, String?, Int?) -> Void
+        var done: () -> Void
+        @AppStorage("hrf.match-white") private var white = 5600
+        @AppStorage("hrf.match-size") private var size = "4K"
+        @AppStorage("hrf.match-rate") private var rate = 30
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section {
+                        Picker("Blancos", selection: $white) {
+                            Text("No tocar").tag(-1)
+                            Text("Automático").tag(0)
+                            Text("Interior cálido · 3200 K").tag(3200)
+                            Text("Fluorescente · 4000 K").tag(4000)
+                            Text("Día de sol · 5600 K").tag(5600)
+                            Text("Nublado · 6500 K").tag(6500)
+                        }
+                        Picker("Resolución", selection: $size) {
+                            Text("No tocar").tag("")
+                            Text("4K").tag("4K")
+                            Text("1080p").tag("HD")
+                        }
+                        Picker("Imágenes por segundo", selection: $rate) {
+                            Text("No tocar").tag(0)
+                            ForEach([24, 25, 30, 50, 60], id: \.self) { Text("\($0)").tag($0) }
+                        }
+                    } footer: {
+                        Text("Cada cámara coge lo que pueda; las que estén grabando no se tocan. El dron se ajusta en su mando, y los invitados no se pueden igualar.")
+                    }
+                    Button("Igualar todas") {
+                        apply(white < 0 ? nil : white, size.isEmpty ? nil : size, rate == 0 ? nil : rate)
+                        done()
+                    }
+                    .bold()
+                }
+                .navigationTitle("Igualar cámaras")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar", action: done) } }
+            }
+            .presentationDetents([.medium, .large])
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private struct WallPage: UIViewRepresentable {
+        var web: WKWebView
+
+        /// The same page moves between the wall and the large view.
+        final class Host: UIView {
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                subviews.forEach { $0.frame = bounds }
+            }
+        }
+
+        func makeUIView(context: Context) -> Host {
+            let view = Host()
+            view.addSubview(web)
+            return view
+        }
+
+        func updateUIView(_ view: Host, context: Context) {
+            if web.superview !== view {
+                view.addSubview(web)
+                view.setNeedsLayout()
+            }
+        }
+    }
+
     /// The phone says which settings it has; this draws them.
     private struct WallControls: View {
         @ObservedObject var source: WallSource
+        var remove: () -> Void
         var close: () -> Void
+        @State private var naming = false
+        @State private var name = ""
+        @State private var writing = false
+        @State private var text = ""
 
         static func clock(_ seconds: Int) -> String { String(format: "%02d:%02d", seconds / 60, seconds % 60) }
 
@@ -321,9 +666,11 @@
                         ForEach(lenses, id: \.self) { lens in
                             Button(String(format: "%g×", lens)) { source.command?(["cmd": "zoom", "value": lens]) }
                         }
-                        Button("−") { light(-0.5) }.accessibilityLabel("Más oscuro")
-                        Text(String(format: "%+.1f", number("bias"))).font(.footnote.monospacedDigit())
-                        Button("+") { light(0.5) }.accessibilityLabel("Más claro")
+                        if !source.guest {
+                            Button("−") { light(-0.5) }.accessibilityLabel("Más oscuro")
+                            Text(String(format: "%+.1f", number("bias"))).font(.footnote.monospacedDigit())
+                            Button("+") { light(0.5) }.accessibilityLabel("Más claro")
+                        }
                         Button(source.photoMode ? "Foto" : source.recording ? "Parar " + Self.clock(source.elapsed) : "Grabar") {
                             source.command?(source.photoMode ? ["cmd": "photo"] : ["cmd": "record", "on": !source.recording])
                         }
@@ -331,15 +678,57 @@
                         Button("Todas", action: close)
                     }
                     .buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.6)
+                    HStack(spacing: 8) {
+                        if !source.guest {
+                            let held = source.status["held"] as? Bool ?? false
+                            Button(held ? "Se la dejo al operador" : "Tomo yo la cámara") {
+                                source.command?(["cmd": "hold", "on": !held])
+                            }
+                            .tint(held ? PhoneStyle.amber : .white)
+                        }
+                        Menu("Mensaje") {
+                            ForEach(WallMessages.ready, id: \.self) { text in
+                                Button(text) { source.command?(["cmd": "message", "text": text]) }
+                            }
+                            Button("Escribir otro…") { writing = true }
+                        }
+                        more
+                    }
+                    .buttonStyle(.bordered).menuStyle(.button).lineLimit(1).minimumScaleFactor(0.6)
                 } else {
                     HStack(spacing: 16) {
-                        Text("Dron").bold()
+                        Text(source.name).bold()
                         Text("Lo maneja su piloto").foregroundStyle(.secondary)
+                        more
                         Button("Todas", action: close).buttonStyle(.bordered)
                     }
+                    .buttonStyle(.bordered).menuStyle(.button)
                 }
             }
             .padding(.vertical, 10)
+            .alert("Nombre de esta cámara", isPresented: $naming) {
+                TextField("Nombre", text: $name)
+                Button("Guardar") { source.rename(name) }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .alert("Mensaje para \(source.name)", isPresented: $writing) {
+                TextField("Escribe el mensaje", text: $text)
+                Button("Enviar") {
+                    if !text.isEmpty { source.command?(["cmd": "message", "text": String(text.prefix(120))]) }
+                    text = ""
+                }
+                Button("Cancelar", role: .cancel) { text = "" }
+            }
+        }
+
+        private var more: some View {
+            Menu("Más") {
+                Button("Cambiar el nombre", systemImage: "pencil") {
+                    name = source.name
+                    naming = true
+                }
+                Button("Quitar", systemImage: "xmark", role: .destructive, action: remove).disabled(source.recording)
+            }
         }
 
         private func light(_ change: Double) {

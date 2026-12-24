@@ -14,6 +14,9 @@
         @State private var showSettings = false
         @AppStorage("hrf.phone-grid") private var grid = false
         @State private var remoteNotice: String?
+        @State private var message: String?
+        /// The director has this camera: its operator only frames, starts and stops.
+        @State private var held = false
         @State private var focusMark: FocusMark?
         @State private var pinchStart: Double?
         @State private var biasStart: Float?
@@ -50,6 +53,7 @@
                         }
                     }
                     notices
+                    if let message { directorMessage(message) }
                     if camera.access == .denied { deniedPage }
                 }
             }
@@ -74,6 +78,7 @@
             .onChange(of: camera.zoom) { _, _ in report() }
             .onChange(of: camera.settings) { _, _ in report() }
             .onReceive(tick) { _ in report() }
+            .onChange(of: link.connected) { _, director in if director == nil { held = false } }
             .sheet(isPresented: $showSettings) {
                 PhoneCameraSettingsSheet(camera: camera, link: link, leave: leave)
             }
@@ -100,6 +105,13 @@
 
         private func handle(_ command: PhoneCommand) {
             switch command.name {
+            case "message":
+                show(command.text)
+            case "hold":
+                held = command.on
+                focusMark = nil
+                remote(command.on ? "El director lleva la cámara" : "La cámara es tuya")
+                report()
             case "photo":
                 camera.takePhoto()
                 remote("El director ha hecho una foto")
@@ -126,6 +138,22 @@
             }
         }
 
+        private func show(_ text: String) {
+            guard !text.isEmpty else { return }
+            message = text
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            UIAccessibility.post(notification: .announcement, argument: text)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if message == text { message = nil } }
+        }
+
+        private func directorMessage(_ text: String) -> some View {
+            Text(text).font(.system(size: 34, weight: .bold)).multilineTextAlignment(.center).minimumScaleFactor(0.5)
+                .foregroundStyle(.black).padding(24).frame(maxWidth: 520)
+                .background(PhoneStyle.amber, in: RoundedRectangle(cornerRadius: 22))
+                .padding(24)
+                .onTapGesture { message = nil }
+        }
+
         private func remote(_ text: String) {
             remoteNotice = text
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if remoteNotice == text { remoteNotice = nil } }
@@ -142,7 +170,7 @@
                 "format": camera.settings.mode == .photo
                     ? "Foto" : "\(camera.settings.resolution.rawValue) · \(camera.settings.fps)",
                 "color": camera.settings.color.rawValue, "mode": camera.settings.mode == .photo ? "photo" : "video",
-                "options": PhoneRemoteOptions.list(camera),
+                "options": PhoneRemoteOptions.list(camera), "held": held,
             ])
         }
 
@@ -151,11 +179,12 @@
         private var picture: some View {
             GeometryReader { box in
                 PhonePreview(layer: camera.previewLayer) { camera.shoot() }
+                    .allowsHitTesting(!held)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 14)
                             .onChanged { drag in
-                                guard focusMark != nil else { return }
+                                guard focusMark != nil, !held else { return }
                                 let start = biasStart ?? camera.bias
                                 biasStart = start
                                 camera.setBias(start - Float(drag.translation.height / 120))
@@ -179,6 +208,7 @@
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { pinch in
+                                guard !held else { return }
                                 let start = pinchStart ?? camera.zoom
                                 pinchStart = start
                                 camera.setZoom(start * pinch.magnification, smooth: false)
@@ -205,6 +235,7 @@
         }
 
         private func mark(_ point: CGPoint, in size: CGSize, lock: Bool) {
+            guard !held else { return }
             let sensor = camera.previewLayer.captureDevicePointConverted(fromLayerPoint: point)
             guard (0...1).contains(sensor.x), (0...1).contains(sensor.y) else { return }
             camera.focus(at: sensor, lock: lock)
@@ -222,6 +253,11 @@
             HStack(spacing: 10) {
                 let still = camera.settings.mode == .photo
                 let lit = still ? camera.flash : camera.torch
+                Button(action: leave) {
+                    Image(systemName: "house.fill").frame(width: 44, height: 44)
+                }
+                .opacity(camera.recording ? 0.3 : 1).disabled(camera.recording)
+                .accessibilityLabel("Inicio")
                 Button { still ? camera.toggleFlash() : camera.toggleTorch() } label: {
                     Image(systemName: still ? (lit ? "bolt.fill" : "bolt.slash.fill") : (lit ? "flashlight.on.fill" : "flashlight.off.fill"))
                         .foregroundStyle(lit ? .yellow : .white).frame(width: 44, height: 44)
@@ -236,6 +272,7 @@
                         .font(.footnote.weight(.semibold)).monospacedDigit()
                         .padding(.horizontal, 10).frame(minHeight: 44)
                 }
+                .opacity(held ? 0.35 : 1).disabled(held)
                 .accessibilityLabel("Ajustes de vídeo")
             }
             .padding(.horizontal, 12)
@@ -254,7 +291,14 @@
 
         /// Whoever films always knows whether someone is watching.
         @ViewBuilder private var linkPill: some View {
-            if link.connected != nil {
+            if held {
+                Button {
+                    held = false
+                    report()
+                } label: { pill("El director lleva la cámara · Recuperar", "hand.raised.fill", PhoneStyle.amber) }
+            } else if link.connected != nil, link.waiting {
+                pill("Esperando a que el director te acepte…", "hourglass", .white)
+            } else if link.connected != nil {
                 pill("El director te está viendo", "eye.fill", PhoneStyle.amber)
             } else if link.networkDenied {
                 Button {
@@ -285,6 +329,7 @@
                 }
             }
             .padding(5).background(.black.opacity(0.25), in: Capsule())
+            .opacity(held ? 0.35 : 1).disabled(held)
         }
 
         private var modeBar: some View {
@@ -297,7 +342,7 @@
                     }
                 }
             }
-            .opacity(camera.recording ? 0 : 1).disabled(camera.recording)
+            .opacity(camera.recording ? 0 : 1).disabled(camera.recording || held)
         }
 
         private func label(_ value: Double) -> String {
@@ -357,7 +402,7 @@
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 22, weight: .medium))
                     .frame(width: 50, height: 50).background(Color(white: 0.16), in: Circle())
             }
-            .opacity(camera.recording ? 0.3 : 1).disabled(camera.recording)
+            .opacity(camera.recording || held ? 0.3 : 1).disabled(camera.recording || held)
             .accessibilityLabel("Cambiar de cámara")
         }
 
@@ -404,6 +449,7 @@
         var leave: () -> Void
         @Environment(\.dismiss) private var dismiss
         @AppStorage("hrf.phone-grid") private var grid = false
+        @AppStorage("hrf.my-name") private var myName = ""
 
         private func pick<Value: Hashable>(_ path: WritableKeyPath<PhoneCameraSettings, Value>) -> Binding<Value> {
             Binding(
@@ -452,6 +498,7 @@
                         Toggle("Cuadrícula", isOn: $grid)
                     }
                     Section {
+                        TextField("Nombre de este móvil (opcional)", text: $myName)
                         if let name = link.connected {
                             LabeledContent("Te está viendo", value: name)
                             Button("Dejar de enseñar mi cámara", role: .destructive) { link.forgetDirector() }

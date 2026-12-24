@@ -48,6 +48,7 @@
                     choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
                     BrandMark().padding(.top, 10)
                     Text("Versión \(Self.version)").font(.footnote).foregroundStyle(.secondary)
+                    AppNews(version: Self.version)
                 }
                 .frame(maxWidth: 520)
                 .padding(24)

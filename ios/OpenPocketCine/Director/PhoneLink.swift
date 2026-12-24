@@ -42,6 +42,8 @@
         @Published private(set) var connected: String?
         @Published private(set) var networkDenied = false
         @Published private(set) var versionMismatch = false
+        /// Linked, but the director has not accepted this phone yet.
+        @Published private(set) var waiting = false
 
         var onCommand: ((PhoneCommand) -> Void)?
         var onNeedKeyframe: (() -> Void)?
@@ -208,7 +210,10 @@
             connection?.stateUpdateHandler = nil
             connection?.cancel()
             connection = nil
-            DispatchQueue.main.async { if self.connected != nil { self.connected = nil } }
+            DispatchQueue.main.async {
+                if self.connected != nil { self.connected = nil }
+                if self.waiting { self.waiting = false }
+            }
         }
 
         private func retry() {
@@ -217,7 +222,7 @@
         }
 
         private func sendHello() {
-            let name = UIDevice.current.model
+            let name = UserDefaults.standard.string(forKey: "hrf.my-name").flatMap { $0.isEmpty ? nil : $0 } ?? UIDevice.current.model
             let info = Bundle.main.infoDictionary
             let hello: [String: Any] = [
                 "v": PhoneWire.version, "id": Self.deviceID, "name": name,
@@ -295,7 +300,18 @@
             switch kind {
             case .watching:
                 let other = json["v"] as? Int ?? PhoneWire.version
-                DispatchQueue.main.async { self.versionMismatch = other != PhoneWire.version }
+                if json["refused"] as? Bool == true {
+                    // The director said no: this phone stops asking until «Volver a buscar».
+                    if let target { refused.insert(target.id); accepted.remove(target.id) }
+                    drop()
+                    target = nil
+                    return
+                }
+                let waits = json["wait"] as? Bool ?? false
+                DispatchQueue.main.async {
+                    self.versionMismatch = other != PhoneWire.version
+                    self.waiting = waits
+                }
             case .command:
                 guard let name = json["cmd"] as? String else { return }
                 if name == "keyframe" {
