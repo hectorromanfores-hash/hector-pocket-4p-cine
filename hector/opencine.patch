@@ -71,7 +71,7 @@ index 429349e..dc5d81a 100644
              case .stillOnOtherBody(let ssid):
                  "couldn't switch from \(ssid) \u{2014} tap Connect again"
 +            case .manualJoin(let ssid, let passphrase):
-+                "Entra tú en el wifi de la cámara: abre Ajustes > Wi-Fi, elige \(ssid) y escribe la clave \(passphrase). Después vuelve aquí y pulsa Conectar."
++                "Entra tú en el wifi de la cámara: abre Ajustes > Wi-Fi, elige \(ssid) y escribe la clave \(passphrase). Después vuelve aquí y pulsa Reintentar."
              case .personalHotspot: "Turn off Personal Hotspot, then try again. While it is on, this iPhone cannot join the camera Wi-Fi."
              }
          }
