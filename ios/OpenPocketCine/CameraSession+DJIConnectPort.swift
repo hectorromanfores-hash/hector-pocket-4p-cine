@@ -49,7 +49,7 @@ extension CameraSession: DJIConnectPort {
 
     func connect(cameraID: String, setup: DJISetup, restoreAccessPoint: Bool) async throws -> DJIConnection {
         guard let id = UUID(uuidString: cameraID) else {
-            throw Self.failure(.notFound, "camera.unknown", "This camera is not a Bluetooth camera this phone knows.")
+            throw Self.failure(.notFound, "camera.unknown", "Este aparato no conoce esa cámara por Bluetooth.")
         }
         let next: CameraConnectionSetup
         let nextNetwork: String?
@@ -150,7 +150,7 @@ extension CameraSession: DJIConnectPort {
         if connectionSetup == .phoneHotspot, DjiAppleSharedWiFiPath.address(hotspot: true) == nil {
             // The usual cause: the hotspot was off, so the camera had nothing to join.
             message =
-                "The camera could not find this iPhone’s hotspot. Turn on Personal Hotspot and Allow Others to Join, then try again."
+                "La cámara no ha encontrado el punto de acceso. Enciéndelo con «Permitir a otros conectarse» y prueba otra vez."
         }
         let (reason, code) = Self.reason(lastConnectError, why)
         var failure = Self.failure(reason, code, message)
@@ -160,9 +160,9 @@ extension CameraSession: DJIConnectPort {
 
     static func failure(_ reason: ConnectionFailure.Reason, _ code: String, _ message: String) -> ConnectionFailure {
         #if targetEnvironment(macCatalyst)
-            let title = "Couldn’t connect over Wi-Fi"  // The Mac's camera network, never camera Wi-Fi.
+            let title = "No se ha podido conectar por wifi"  // The Mac's camera network, never camera Wi-Fi.
         #else
-            let title = "Couldn’t connect over Camera Wi-Fi"
+            let title = "No se ha podido conectar con la cámara"
         #endif
         return ConnectionFailure(
             reason: reason, title: title, message: message, actions: [.retry],

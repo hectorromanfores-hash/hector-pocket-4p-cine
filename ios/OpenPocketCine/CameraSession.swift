@@ -1330,7 +1330,7 @@ final class CameraSession {
                     ControlLiveLog.line(
                         "zoom: SET \(Duml.hex(frame.payload)) ack=\(ok ? "ok" : (self.controlNote ?? "failed"))")
                 case .locked:
-                    self.controlNote = "Zoom locked"
+                    self.controlNote = "Zoom bloqueado"
                 case .recordingBlocked:
                     self.controlNote = ControlHud.recordingColorLockNote
                     guard self.zoomGesture.admits(authority) else { return }
@@ -1385,7 +1385,7 @@ final class CameraSession {
                 case .hopPreparing:
                     self.editorReconciliation.clearColor()
                     guard self.zoomColor.admits(authority) else { return }
-                    self.controlNote = "D-Log: D-Log2 cannot zoom"
+                    self.controlNote = "Con D-Log2 no hay zoom: paso a D-Log"
                     guard self.zoomColor.admits(authority) else { return }
                     ControlLiveLog.line("zoom: hold 0xB8 until D-Log2 → D-Log")
                 case .nativeISO(let from, let to):
@@ -1417,7 +1417,7 @@ final class CameraSession {
                     guard self.zoomColor.admits(authority) else { return }
                     ControlLiveLog.line("zoom: blocked \u{2014} color hop while recording")
                 case .locked:
-                    self.controlNote = "Zoom locked"
+                    self.controlNote = "Zoom bloqueado"
                 case .zoomPreparing:
                     self.lastZoomSetAt = Date()
                 case .zoomSettled(let frame, let name, let announce, let success):
@@ -2145,7 +2145,7 @@ final class CameraSession {
     /// Angle is operator intent, never a value inferred back from delayed telemetry.
     func setShutterAngle(_ degrees: Double) {
         guard admitsMultiviewControl, datalink != nil, datalink?.isRebuilding != true else {
-            controlNote = "not live"
+            controlNote = "Sin conexión"
             return
         }
         guard !status.isPhoto else { return }
@@ -2163,7 +2163,7 @@ final class CameraSession {
         let previous = status.shutterDenom
         status.shutterDenom = denom
         setShutterDenom(denom)
-        if controlNote == "not live" { status.shutterDenom = previous }
+        if controlNote == "Sin conexión" { status.shutterDenom = previous }
     }
 
     private func rematchShutterAngle(_ degrees: Double?) {
@@ -2667,10 +2667,10 @@ final class CameraSession {
 
     func noteFrameTooSmall() {
         subjectTracking.rejectSmallBox()
-        controlNote = "Frame Too Small"
+        controlNote = "Recuadro demasiado pequeño"
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(ControlHud.toastHoldSeconds))
-            guard let self, self.controlNote == "Frame Too Small" else { return }
+            guard let self, self.controlNote == "Recuadro demasiado pequeño" else { return }
             self.controlNote = nil
         }
     }
@@ -2911,7 +2911,7 @@ final class CameraSession {
         onSettle: (@MainActor (Bool) -> Void)? = nil
     ) {
         guard !Task.isCancelled, admission?.admits(commandOwner) ?? true, controlLinkReady else {
-            controlNote = "not live"
+            controlNote = "Sin conexión"
             onStage?(.notSent)
             onFail?()
             onSettle?(false)
@@ -2948,7 +2948,7 @@ final class CameraSession {
             DjiAppleCameraSettings.requestControlGeneration.map({ $0 == generation }) ?? true
         else { return false }
         guard admitsMultiviewControl, datalink != nil, datalink?.isRebuilding != true else {
-            controlNote = "not live"
+            controlNote = "Sin conexión"
             return false
         }
         if isBrowsingMedia, frame.cmdSet == 0x02, frame.cmdId == 0x8E {
@@ -3018,7 +3018,7 @@ final class CameraSession {
         // The valid captured wire receipt and permission to publish this editor
         // projection are separate. A successor request can retire the projection.
         if editorReconciliation.admits(editor.authority) {
-            if editor.formatExpired { controlNote = "Frame rate unconfirmed; choose the shutter angle again" }
+            if editor.formatExpired { controlNote = "Elige otra vez la obturación" }
             if editorReconciliation.admits(editor.authority) { status = editor.status }
             if editorReconciliation.admits(editor.authority) { rematchShutterAngle(editor.rematchAngle) }
         }
@@ -4230,7 +4230,7 @@ final class CameraSession {
             switch outcome {
             case .blocked(.uncaptured):
                 log.info("live: skip 0x09/0xa8 \u{2014} \(self.connectedCamera?.model.name ?? "camera", privacy: .public) has no captured enable (\(reason, privacy: .public))")
-                if controlNote == nil { controlNote = "Live view for this camera is not captured yet." }
+                if controlNote == nil { controlNote = "Con esta cámara aún no se puede ver la imagen." }
                 guard scope.isCurrent else { return }
             case .blocked(.overlap):
                 log.info("live: skip overlapping 0x09/0xa8 (\(reason, privacy: .public))")
@@ -4682,7 +4682,7 @@ final class CameraSession {
         let editor = editorReconciliation.project(incoming: s, reported: reported,
             committed: status, origin: .subscription)
         guard editorReconciliation.admits(editor.authority) else { return }
-        if editor.formatExpired { controlNote = "Frame rate unconfirmed; choose the shutter angle again" }
+        if editor.formatExpired { controlNote = "Elige otra vez la obturación" }
         guard editorReconciliation.admits(editor.authority) else { return }
         s = editor.status
         let angle = editor.rematchAngle
@@ -4994,7 +4994,7 @@ final class CameraSession {
             case .staleSoftAP:
                 "iPhone is still on the other camera's Wi-Fi (Pocket and Nano both use 192.168.2.1). Forget that network in Settings → Wi-Fi, then tap Connect. The other camera can stay on."
             case .wrongCamera:
-                "Bluetooth reached a different camera than the one you tapped. Pocket and Nano are separate — pick the Nano or Pocket row in the list."
+                "Ha contestado otra cámara distinta de la que has tocado. Elígela otra vez en la lista."
             case .setupNotSaved:
                 "this setup's password is missing on this device. Edit the setup and enter it again"
             #if targetEnvironment(macCatalyst)

@@ -13,7 +13,7 @@ typealias CaptureReadoutGesture = CaptureSheetReadoutGesture<AppModel>
 
 extension CaptureLists {
     static let nativeIsoHopHelp =
-        "On: switching D-Log ↔ D-Log2 hops ISO to that curve's starred native if you were still on native. Off: keep the ISO you set."
+        "Encendido: al cambiar entre D-Log y D-Log2 pone el ISO nativo de cada uno. Apagado: deja el ISO que tengas."
 }
 
 extension CaptureQuickSnapshot {
@@ -93,7 +93,7 @@ extension AppModel: CaptureSheetHost {
             guard CaptureAudioSourceID(session: current.session, epoch: current.epoch) == sourceID,
                 OsmoMonitorPresentation.capabilities(self.session).audio else { return .unavailable }
             guard self.session.phase == .live, !self.session.isLocked else {
-                self.session.controlNote = "Audio control refused"
+                self.session.controlNote = "La cámara no ha cambiado el sonido"
                 return .refused
             }
             switch value {

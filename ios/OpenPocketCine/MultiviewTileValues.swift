@@ -66,7 +66,7 @@ struct MultiviewTelemetryPresentation {
             return note
         }
         let assigned = session.tiles.filter { $0.camera != nil }
-        guard !assigned.isEmpty else { return "Ready for your first camera" }
+        guard !assigned.isEmpty else { return "Listo para la primera cámara" }
         let recovering = assigned.filter { $0.recovering }.count
         let live = assigned.filter { $0.hasPicture && !$0.recovering }.count
         if recovering > 0 { return "\(live) live · \(recovering) reconnecting" }

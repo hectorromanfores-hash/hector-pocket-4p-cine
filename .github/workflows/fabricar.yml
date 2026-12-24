@@ -31,6 +31,7 @@ jobs:
           brew install xcodegen
           scripts/checkout-opencine.sh
           git -C ../OpenCine apply "$PWD/hector/opencine.patch"
+          python3 hector/traducir.py ../OpenCine
           cd ios && xcodegen generate
       - name: Compilar sin firmar
         run: |

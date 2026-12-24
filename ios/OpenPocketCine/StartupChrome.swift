@@ -60,32 +60,32 @@ extension View {
 }
 
 enum StartupConnectionCopy {
-    static let openSettings = "Open Settings"
+    static let openSettings = "Abrir Ajustes"
     static let localNetworkDenied =
         "HRF Director necesita permiso de red local para llegar a la cámara. Abre Ajustes, activa Red local para HRF Director y vuelve a intentarlo."
     static let bluetoothDenied =
         "HRF Director necesita Bluetooth para encontrar la cámara. Abre Ajustes, activa Bluetooth para HRF Director y vuelve a intentarlo."
     static let bluetoothOff =
-        "Bluetooth is off. Turn it on in Control Center or Settings, then try again."
-    static let bluetoothNotReady = "Bluetooth is not ready yet. Try again in a moment."
+        "El Bluetooth está apagado. Enciéndelo y prueba otra vez."
+    static let bluetoothNotReady = "El Bluetooth aún no está listo. Prueba en un momento."
     static let personalHotspotOn =
-        "Turn off Personal Hotspot, then try again. While it is on, this iPhone cannot join the camera Wi-Fi."
+        "Apaga el punto de acceso personal y prueba otra vez. Con él encendido, este iPhone no puede entrar en el wifi de la cámara."
     /// DJI Frame Tap or a running DJI Mimo holds the camera and blocks pairing and the
     /// video link. `preCheck` and `scanEmptyHint` match Android word for word.
-    static let preCheckTitle = "Check first"
-    static let preCheck = "Before pairing, turn off DJI Frame Tap and force quit DJI Mimo."
-    static let scanEmptyTitle = "Still looking"
+    static let preCheckTitle = "Antes de empezar"
+    static let preCheck = "Cierra del todo DJI Mimo y apaga DJI FrameTap."
+    static let scanEmptyTitle = "Sigo buscando"
     static let scanEmptyHint =
-        "Turn off DJI Frame Tap and force quit DJI Mimo on every phone near the camera. Make sure the camera is on and activated, then move closer."
+        "Cierra DJI Mimo en todos los móviles que haya cerca y apaga DJI FrameTap. Mira que la cámara esté encendida y acércate."
     static let pairingDeferred =
-        "The camera is not ready to pair again yet. Force quit DJI Mimo on every phone near the camera, wait a few seconds, then try again."
+        "La cámara aún no está lista. Cierra DJI Mimo en todos los móviles que haya cerca, espera unos segundos y prueba otra vez."
     /// Datalink never answered: another phone holds the camera, or a VPN eats the UDP.
     static let datalinkSilent =
-        "The camera did not answer over its Wi-Fi. Turn off DJI Frame Tap and force quit DJI Mimo on every phone near the camera, pause any VPN or ad blocker, then try again."
+        "La cámara no contesta por su wifi. Cierra DJI Mimo en todos los móviles que haya cerca, apaga DJI FrameTap, pausa la VPN si tienes y prueba otra vez."
     static let bluetoothTimedOut =
-        "The camera didn't respond in time. Check Bluetooth, turn off DJI Frame Tap and force quit DJI Mimo on every phone near the camera, then try again."
+        "La cámara ha tardado demasiado. Mira el Bluetooth, cierra DJI Mimo en todos los móviles que haya cerca, apaga DJI FrameTap y prueba otra vez."
     static let bluetoothEnded =
-        "The camera ended the connection. Turn off DJI Frame Tap and force quit DJI Mimo on every phone near the camera, then try again."
+        "La cámara ha cortado la conexión. Cierra DJI Mimo en todos los móviles que haya cerca, apaga DJI FrameTap y prueba otra vez."
 
     /// Why a Bluetooth scan cannot run (`DjiAppleBluetoothLink.unavailableReason`).
     static let bluetoothProblems: Set<String> = [bluetoothDenied, bluetoothOff, bluetoothNotReady]
@@ -123,27 +123,27 @@ extension AppModel {
         #if targetEnvironment(macCatalyst)
             // The Mac cannot join the camera's Wi-Fi: the camera joins the Mac's network.
             let bodies = [
-                "Turn the camera on and keep it near this Mac. Pocket and Nano both appear. Choose the one you want.",
-                "If the camera shows Approve, tap it on that camera's screen. First-time pairing can wait up to 90 seconds.",
+                "Enciende la cámara y déjala cerca de este Mac. Cuando salga en la lista, tócala.",
+                "Si la cámara pregunta, acepta en su pantalla. Verás el código HRF. La primera vez espera hasta 90 segundos.",
                 "",  // The shared wizard words the Mac's network step.
-                "Exposure, LUTs and scopes go live as soon as the video link is up.",
+                "En cuanto llegue la imagen ya puedes manejarla.",
             ]
-            let joinLines = ["Leave the camera on", "Joining a network can take about a minute; we keep trying"]
+            let joinLines = ["Deja la cámara encendida", "Puede tardar un minuto; sigo probando"]
         #else
             let bodies = [
-                "Turn the camera on and keep the phone nearby. Pocket and Nano both appear. Choose the one you want.",
-                "If the camera shows Approve, tap it on that camera's screen. First-time pairing can wait up to 90 seconds.",
-                "We read the camera's network over Bluetooth, then join its Wi-Fi for you.",
-                "Exposure, LUTs and scopes go live as soon as the video link is up.",
+                "Enciende la cámara y deja este aparato cerca. Cuando salga en la lista, tócala.",
+                "Si la cámara pregunta, acepta en su pantalla. Verás el código HRF. La primera vez espera hasta 90 segundos.",
+                "La app entra sola en el wifi de la cámara.",
+                "En cuanto llegue la imagen ya puedes manejarla.",
             ]
             let joinLines = [
-                "Leave the camera on. It brings up its own Wi-Fi",
-                "On 5.8 GHz that can take about a minute; we keep trying",
+                "Deja la cámara encendida: ella crea su wifi",
+                "Puede tardar un minuto; sigo probando",
             ]
         #endif
         return PairingWizard(
             bodies: bodies,
-            approveLines: ["Look for an Approve / pairing prompt", "Tap it on the camera screen"],
+            approveLines: ["Mira la pantalla de la cámara", "Toca Aceptar cuando lo pida"],
             joinLines: joinLines,
             choosing: cameras.scanLooksEmpty
                 ? .init(

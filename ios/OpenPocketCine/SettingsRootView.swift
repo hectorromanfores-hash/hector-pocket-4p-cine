@@ -13,9 +13,9 @@ import OpenCineFrameIOApple
 /// Operator-facing Settings help. Never name a sister app or another camera brand.
 enum SettingsHelpCopy {
     static let currentTransport =
-        "Pocket uses Bluetooth to pair, then the camera's own Wi-Fi for HEVC. USB-C, hotspot, and HDMI capture are not in this build."
+        "La Pocket se enlaza por Bluetooth y manda la imagen por su propio wifi."
     static let themeHelp =
-        "Charcoal field-monitor chrome with Sky Blue accents, tuned for low reflection on set."
+        "Oscuro, para que no haga reflejos al grabar."
 }
 
 
@@ -73,14 +73,14 @@ struct SettingsRootView: View {
             }, feedback: feedback, link: link, sharing: sharing,
             assist: .init(state: model.assist, stores: .app, falseColorLooks: .app, palette: LiveDesign.self,
                 haptics: .app, transfer: transfer, clipByte: model.monitorSamples.exposureCeiling.clipByte(transfer: transfer),
-                exposureHelp: "Show the camera's exposure meter at the picture's left edge in DISP 1. Auto and Manual use the camera reading without changing exposure settings.",
+                exposureHelp: "Enseña el medidor de exposición de la cámara a la izquierda de la imagen. No cambia nada en la cámara.",
                 lookLabel: model.assist.lutStatusLabel, lookCatalog: { AnyView(LUTPicker(assist: model.assist)) }),
             controls: .init(recordConfirmation: Bindable(model).recordConfirmationEnabled,
                 haptics: .init(value: Bindable(model).hapticsEnabled, help: MonitorSettingsCopy.gimbalHaptics),
                 keepAwake: .init(value: Bindable(model).keepScreenAwake, help: MonitorSettingsCopy.keepScreenAwake),
                 input: .init(remoteShutter: .volumeButtons(enabled: Bindable(model).remoteShutterEnabled)),
                 motion: motion),
-            display: .init(hdr: .init(value: Bindable(model).hdrDisplay, help: MonitorSettingsCopy.hdrPanel(cameraMode: "HDR/HLG color mode")),
+            display: .init(hdr: .init(value: Bindable(model).hdrDisplay, help: MonitorSettingsCopy.hdrPanel(cameraMode: "modo de color HDR/HLG")),
                 sections: availableDisplay),
             cache: .init(source: cache,
                 cacheOriginals: .init(value: Bindable(model).cacheFullResolution, help: MonitorSettingsCopy.cacheFullResolution),
@@ -92,28 +92,28 @@ struct SettingsRootView: View {
                 consentAction: MonitorSettingsCopy.accountConsentAction),
             support: support,
             information: .init(theme: "DJI Black", protocolName: "DUML / BLE + Wi-Fi", version: Self.appVersionText,
-                themeHelp: SettingsHelpCopy.themeHelp, protocolHelp: "Camera control speaks DUML over Bluetooth and the camera's Wi-Fi. No DJI SDK is bundled or required.",
+                themeHelp: SettingsHelpCopy.themeHelp, protocolHelp: "Cómo habla la app con la cámara, por Bluetooth y wifi.",
                 versionHelp: MonitorSettingsCopy.versionHelp(app: "HRF Director")))
     }
 
     private func feedback() { OperatorSettingsHaptics.selection(enabled: model.hapticsEnabled) }
 
     private var link: MonitorSettingsLinkSource {
-        .init(transport: model.isLive ? "BLE + Wi-Fi active" : "Not connected",
+        .init(transport: model.isLive ? "Bluetooth y wifi conectados" : "Sin conectar",
             transportHelp: SettingsHelpCopy.currentTransport, phase: model.session.phase.label,
-            phaseHelp: "Where the BLE → Wi-Fi → datalink handshake is right now.", network: model.session.joinedSSID.flatMap { $0.isEmpty ? nil : $0 },
-            networkHelp: "SSID joined for this session. The password stays in the iOS Keychain on this phone.",
+            phaseHelp: "Por dónde va la conexión con la cámara.", network: model.session.joinedSSID.flatMap { $0.isEmpty ? nil : $0 },
+            networkHelp: "El wifi que usa ahora. La clave se queda en este aparato.",
             signalBars: model.session.liveSignalBars, saved: model.savedCameras.map { camera in
                 let network = camera.lastSSID
                 return .init(id: camera.id, name: camera.displayName,
                     detail: camera.modelName + (network.map { " · \($0)" } ?? ""), network: network)
-            }, savedHelp: "Pair from the home list. Settings does not start a new pair; that stays on Your cameras.",
+            }, savedHelp: "Para enlazar una cámara nueva, ve a la lista de cámaras.",
             processing: .init(upscaler: Binding(get: { FeedUpscaleSwitch.shared.upscaler },
                 set: { FeedUpscaleSwitch.shared.upscaler = $0 })))
     }
 
     private var sharing: MonitorSettingsSharingSource {
-        .init(enabled: !model.session.isMultiviewBorrowed, unavailableHelp: "Connect to one camera from Your cameras to share its feed with watchers.",
+        .init(enabled: !model.session.isMultiviewBorrowed, unavailableHelp: "Conecta una cámara para poder compartir su imagen.",
             sharing: Binding(get: { model.shareThisFeed }, set: model.setShareThisFeed),
             passcode: Bindable(model).sharePasscode, controlRequests: Bindable(model).controlRequestsAllowed,
             priority: Bindable(model).broadcastPriority,
@@ -151,7 +151,7 @@ struct SettingsRootView: View {
                     model.gimbalPadHeld = false
                     model.session.gimbal.endStick()
                 }), help: MonitorSettingsCopy.gimbalJoystick, feedback: feedback),
-            controllerStatus: model.gamepadConnected ? "Connected" : "Not connected", controllerHelp: MonitorSettingsCopy.gamepad)
+            controllerStatus: model.gamepadConnected ? "Connected" : "Sin conectar", controllerHelp: MonitorSettingsCopy.gamepad)
     }
 
     private var availableDisplay: Set<MonitorDisplayChrome.Section> {
@@ -175,9 +175,9 @@ struct SettingsRootView: View {
             unavailableHelp: MonitorSettingsCopy.automaticReportsUnavailable,
             sourceHelp: MonitorSettingsCopy.sourceHelp(app: "HRF Director"), termsHelp: MonitorSettingsCopy.termsHelp(app: "HRF Director"),
             model: model.settingsSupport, actions: model.settingsSupportActions, links: [featureRequestLink].compactMap { $0 }, privacy: nil,
-            source: browserDestination("settings.source", "Source Code", OpenPocketCineLinks.source),
-            terms: browserDestination("settings.terms", "Terms of Use", OpenPocketCineLinks.terms),
-            reportTitle: "Report a problem", reportActionTitle: "Open", diagnosticsHelp: DiagnosticsSendCopy.shareHelp(),
+            source: browserDestination("settings.source", "Código fuente", OpenPocketCineLinks.source),
+            terms: browserDestination("settings.terms", "Condiciones de uso", OpenPocketCineLinks.terms),
+            reportTitle: "Avisar de un problema", reportActionTitle: "Abrir", diagnosticsHelp: DiagnosticsSendCopy.shareHelp(),
             report: { model.isProblemReportPresented = true },
             shareReport: { AnyView(MonitorActivityShareSheet(items: [$0])) },
             deleteStoredReports: { AppDiagnostics.incidents.deleteStoredIncidents {} },
@@ -185,9 +185,9 @@ struct SettingsRootView: View {
             supportEmail: "support@openpocketcine.app", legal: .settings)
     }
     private var featureRequestLink: MonitorSettingsSupportLink? {
-        browserDestination("settings.featureRequest", "Request a feature", OpenPocketCineLinks.featureRequest).map {
-            .init(destination: $0, help: "Suggest an idea on GitHub Discussions. Needs a GitHub account.",
-                actionTitle: "Open", accessibilityLabel: "Request a feature")
+        browserDestination("settings.featureRequest", "Pedir algo nuevo", OpenPocketCineLinks.featureRequest).map {
+            .init(destination: $0, help: "Propón ideas a los creadores del programa original. Hace falta cuenta de GitHub.",
+                actionTitle: "Abrir", accessibilityLabel: "Pedir algo nuevo")
         }
     }
     private func browserDestination(_ id: String, _ title: String, _ url: URL?) -> MonitorSettingsBrowserDestination? {

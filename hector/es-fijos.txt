@@ -1,0 +1,272 @@
+@OpenCineCameraVocabulary/CameraConnectionPhase.swift
+Idle|Parada
+Scanning for camera…|Buscando la cámara…
+Connecting (Bluetooth)…|Conectando por Bluetooth…
+Pairing…|Enlazando…
+Approve on the camera screen|Acepta en la pantalla de la cámara
+Reading Wi-Fi credentials…|Leyendo el wifi de la cámara…
+Joining camera Wi-Fi…|Entrando en el wifi de la cámara…
+Opening datalink…|Abriendo la imagen…
+Connected|Conectada
+Failed: \(why)|Ha fallado: \(why)
+@OpenCineAppKit/PairingWizard.swift
+Find your camera|Busca tu cámara
+Approve on the camera|Acepta en la cámara
+Join camera Wi-Fi|Entra en su wifi
+Open video link|Abre la imagen
+Bluetooth scan|Buscar
+Camera prompt|Aceptar
+Camera network|Wifi
+Video link|Imagen
+Wait here, we keep the Bluetooth link alive|Espera aquí, el Bluetooth sigue conectado
+Don't force-quit the app|No cierres la app
+Waiting for the camera to join|Esperando a que entre la cámara
+Selected \($0)|Elegida: \($0)
+Join your network|Entra en tu wifi
+Your network|Tu wifi
+The camera joins \(network), the same network as \(host.thisDevice).|La cámara entra en \(network), el mismo wifi que este aparato.
+No cameras yet|Aún no hay cámaras
+Back|Atrás
+@OpenCineAppKit/CamerasMapping.swift
+Find your camera|Busca tu cámara
+Try again|Reintentar
+Selected \($0.camera.name)|Elegida: \($0.camera.name)
+Choose the camera that matches your screen|Elige la cámara que pone tu pantalla
+Nearby cameras|Cámaras cerca
+No cameras yet|Aún no hay cámaras
+Back|Atrás
+@OpenCineCore/LocalVPNFilter.swift
+=wizardBanner|Pausa la VPN y los bloqueadores de anuncios: pueden cortar la imagen de la cámara.
+=liveHint|Puede que una VPN o un bloqueador de anuncios corte la imagen. Páusalo y prueba otra vez.
+=joinWifiPhoneStep|Pausa la VPN y los bloqueadores de anuncios
+@OpenCineDJIApple/DjiAppleConnectionRun.swift
+Checking this Mac is on a network|Mirando si este Mac está en un wifi
+Joining \(network.ssid) on this iPhone|Entrando en \(network.ssid)
+Waking camera Wi-Fi|Encendiendo el wifi de la cámara
+Finding the camera on \(network.ssid)|Buscando la cámara en \(network.ssid)
+@OpenCineAppKit/MultiviewStage.swift
+Each camera confirms independently; recording is not synchronized.|Cada cámara confirma por su cuenta; no empiezan justo a la vez.
+Waiting for the camera|Esperando a la cámara
+Live View|Ver en directo
+Remove camera|Quitar la cámara
+@OpenCineAppKit/MultiviewCoordinator.swift
+Reconnecting…|Volviendo a conectar…
+Shared network unavailable. Rejoin it, then reconnect this camera.|El wifi compartido no está. Vuelve a entrar y conecta otra vez la cámara.
+Could not find this camera on the shared Wi-Fi. Check that both devices use the same network and that client isolation is off, then tap Reconnect.|No encuentro la cámara en el wifi compartido. Mira que los dos estén en el mismo wifi (y que no sea de invitados) y pulsa Volver a conectar.
+Camera discovery returned an unavailable address. Tap Reconnect to search again.|La cámara no contesta. Pulsa Volver a conectar para buscarla otra vez.
+Automatic discovery needs a shared IPv4 network with at most 1,022 device addresses.|Este wifi es demasiado grande para encontrar la cámara. Usa uno de casa, un router o tus datos compartidos.
+Camera Wi-Fi could not be restored. Keep it powered on and close Multiview to retry.|No se ha podido devolver la cámara a su wifi. Déjala encendida y cierra para reintentarlo.
+Some cameras could not return to their own Wi-Fi. Keep them powered on and close Multiview again to retry.|Alguna cámara no ha vuelto a su wifi. Déjalas encendidas y cierra otra vez para reintentarlo.
+Finding camera on Wi-Fi · \(attempt) of \(passes)|Buscando la cámara en el wifi · \(attempt) de \(passes)
+@OpenCineAppKit/MonitorSetupPresets.swift
+=rename|Cambiar el nombre
+=delete|Borrar
+=apply|Usar
+Preset \(number)|Ajuste \(number)
+Applied \(name).|Puesto \(name).
+Saved \(name).|Guardado \(name).
+Save this monitor's setup: view assists, LUT, guides, scopes and peaking, layouts, tool bar and panel places. Applying a preset never changes the camera or its recording format.|Guarda cómo tienes la pantalla: ayudas, LUT, guías, medidores y sitio de cada cosa. No cambia nada en la cámara.
+@OpenCineAppKit/MonitorInterfaceLayout.swift
+=smaller|Más pequeño
+=larger|Más grande
+@OpenCineAppKit/CameraSettingsPresets.swift
+Save this camera's exposure and white balance, then recall them later. A recall sets only what the connected camera offers.|Guarda la exposición y los blancos de esta cámara para ponerlos otro día.
+This camera reports no exposure or white balance it can set right now.|Ahora mismo esta cámara no deja cambiar la exposición ni los blancos.
+Recalled \(recall.name).|Puesto \(recall.name).
+Preset \(number)|Ajuste \(number)
+@OpenCineCameraControls/LiveGimbalControls.swift
+=title|Cabezal
+=mode|Modo
+=speed|Velocidad
+=ramp|Suavidad
+=runMove|Empezar
+=stopMove|Parar
+=set|Poner
+=update|Cambiar
+=clear|Borrar
+Stop · \($0)|Parar · \($0)
+@OpenCineCameraControls/MonitorSettingsCopy.swift
+=keepScreenAwake|No deja que la pantalla se apague con la app abierta. Gasta más batería.
+=recordingBorder|Un marco rojo en toda la pantalla mientras la cámara graba. Se ve desde lejos.
+=deviceBattery|Enseña la batería de este aparato al lado de la de la cámara.
+=feedUpscaler|Cómo se agranda la imagen para llenar la pantalla. Rápido y Calidad la dejan más nítida; IA se inventa detalle, así que para comprobar el foco usa Rápido o Calidad. Solo afecta a lo que ves.
+=automaticReports|Opcional: manda informes de fallos a los creadores del programa original. Apagado de fábrica. Nunca manda vídeos, fotos ni ubicación.
+=sourceCurveUnknown|Esperando a que la cámara diga su modo de color. Las ayudas vuelven solas.
+=automaticReportsUnavailable|Esta versión no manda informes automáticos. Los que hay en este aparato los puedes compartir o borrar.
+=shareDiagnostics|Guarda un informe con conexiones, avisos y fallos. Sin nombre, ubicación ni la clave del wifi.
+=deleteSavedFeedReports|Borra de este aparato los informes guardados.
+=shareThisFeed|Los que miran entran en el wifi de esta cámara y reciben la imagen desde este aparato.
+=controlRequests|Quien mira puede pedir grabar, enfocar y cambiar la exposición. Tú aceptas o no desde aquí.
+=clearAllCamerasCache|Borra los vídeos descargados, las miniaturas y las listas de todas las cámaras. Los de la cámara no se tocan.
+=cacheFullResolution|Descarga el vídeo original al abrirlo. Apagado guarda solo la copia ligera de 720p para ahorrar espacio.
+=gimbalHaptics|Vibraciones cortas en botones, ajustes y topes del cabezal. El mando también vibra al llegar al tope.
+=headTracking|Experimental. La cámara gira siguiendo tu cabeza con unos AirPods Pro, Max o de 3.ª generación. La brújula encima de la palanca marca el frente.
+=joystickSensitivity|Cuánto se mueve la cámara con la palanca, en pantalla o con el mando. 1 es lo más lento; 4, lo normal; 5 acelera antes.
+=virtualJoystickSize|El tamaño de la palanca en pantalla. Grande se coge mejor; pequeña tapa menos.
+=virtualJoystickInvertPan|Cambia izquierda por derecha en la palanca de la pantalla. El mando no cambia.
+=virtualJoystickInvertTilt|Cambia arriba por abajo en la palanca de la pantalla. El mando no cambia.
+=virtualJoystickDeadzone|No hace caso a los movimientos pequeños cerca del centro. De fábrica, 8 %.
+=virtualJoystickResponse|Normal es como siempre. Lineal responde igual en todo el recorrido. Fina suaviza los movimientos pequeños.
+=gimbalJoystick|Qué palanca del mando mueve la cámara. De fábrica, la izquierda.
+=gamepad|Mando conectado: la palanca mueve la cámara. A (cruz) graba, B (círculo) centra, X (cuadrado) gira 180°, Y (triángulo) sigue una cara. L1 y R1 saltan de zoom; L2 y R2 hacen zoom mientras aprietas. La cruceta cambia ISO y obturación.
+=accountInternetFailure|No hay internet al salir del wifi de la cámara. Mira los datos móviles o el wifi de casa.
+@MonitorPresentation/MonitorMediaGalleryLabels.swift
+=filterEmpty|Aquí no hay nada con esos filtros.
+=emptyAll|Aún no hay nada en esta cámara. Graba un vídeo y desliza hacia abajo.
+=emptyFavorites|Aún no hay favoritos. Ponle la estrella a un vídeo.
+=emptyVideos|Aún no hay vídeos en esta cámara. Graba uno y desliza hacia abajo.
+=emptyPhotos|Aún no hay fotos en esta cámara. Haz una y desliza hacia abajo.
+=disconnected|Conecta la cámara para ver sus vídeos.
+=disconnectedEmptyCache|Aquí no hay vídeos guardados. Conecta la cámara para ver los suyos.
+=disconnectedCachedOnly|Cámara desconectada. Estos son los guardados en este aparato.
+=browseHint|Toca para abrir · Mantén pulsado y arrastra para elegir
+=selectingHint|Desliza para moverte · Mantén pulsado para elegir
+=listingTitle|Leyendo los vídeos…
+=filterEmptyTitle|No hay vídeos así
+=disconnectedTitle|Cámara desconectada
+=noCachedTitle|No hay vídeos guardados
+=emptyTitle|Aún no hay vídeos
+=proxyTag|Ligero
+@MonitorPresentation/MonitorMediaPresentation.swift
+CACHING|BAJANDO
+ON CAMERA|EN LA CÁMARA
+PROXY|LIGERO
+ON PHONE|GUARDADO
+=exit|Salir de la selección
+@MonitorPresentation/MonitorPlaybackCopy.swift
+=backToMedia|Volver a los vídeos
+=favorite|Marcar como favorito
+=clipInformation|Datos del vídeo
+=share|Compartir vídeo
+=shareTitle|COMPARTIR
+=delete|Borrar el vídeo de la cámara
+=clipInformationTitle|DATOS DEL VÍDEO
+=closeClipInformation|Cerrar los datos del vídeo
+=deleteConfirmationTitle|¿Borrar este vídeo de la cámara?
+=deleteConfirm|Borrar
+=deleteCancel|Cancelar
+=deleteCancelDescription|No borrar
+=deleteConfirmDescription|Borrar de la tarjeta de la cámara
+=backFifteen|Atrás 15 segundos
+=forwardFifteen|Adelante 15 segundos
+=play|Reproducir
+=pause|Pausa
+=restart|Desde el principio
+=previousClip|Vídeo anterior
+=nextClip|Vídeo siguiente
+=mute|Quitar el sonido
+=unmute|Poner el sonido
+=loop|Repetir
+=rotatePicture|Girar la imagen
+=on|Sí
+=off|No
+=hideControls|Ocultar los botones
+=showControls|Mostrar los botones
+=realTime|Tiempo real
+=position|Por dónde va
+=showRating|Ver las estrellas
+=hideRating|Ocultar las estrellas
+=useAsReference|Usar como referencia
+@MonitorPresentation/MonitorReferenceCopy.swift
+=title|Referencia
+=savedReference|Referencia guardada
+=noReference|No hay referencia guardada
+=noReferenceHint|Guarda una imagen en directo o una de un vídeo en pausa.
+=saveLiveFrame|Guardar esta imagen
+=replaceReference|Cambiar la referencia
+=showReference|Ver la referencia
+=mode|Modo
+=blend|Mezclar
+=split|Partir
+=blink|Parpadeo
+=blinkInterval|Ritmo del parpadeo
+=side|Lado de la referencia
+=left|Izquierda
+=right|Derecha
+=opacity|Opacidad
+=waitingForPicture|Esperando la imagen
+=replaceTitle|¿Cambiar la referencia?
+=replaceConfirm|Cambiar
+=cancel|Cancelar
+=unavailableTitle|No hay referencia
+=unavailableLive|Espera a que llegue la imagen y prueba otra vez.
+=unavailablePlayback|Espera a la imagen en pausa y prueba otra vez.
+=saving|Guardando la referencia
+=saved|Referencia guardada
+=empty|No hay referencia guardada
+@MonitorPresentation/MonitorTeleprompterCopy.swift
+=script|Guion
+=pasted|Guion pegado
+=noScript|No hay guion
+=saved|Guardado en este aparato
+=add|Añadir guion
+=paste|Pegar
+=file|Abrir archivo
+=link|Desde un enlace
+=refresh|Actualizar
+=edit|Editar
+=editScript|Editar guion
+=manage|Añadir o editar guion
+=read|Leer
+=open|Abrir
+=readScript|Leer un guion
+=settingsHelp|Lee un guion guardado a la velocidad que quieras.
+=play|Empezar
+=pause|Pausa
+=reset|Al principio
+=settings|Ajustes del teleprompter
+=cancel|Cancelar
+=done|Listo
+=close|Cerrar
+=loading|Cargando el guion
+=preview|Vista previa
+=use|Usar este guion
+=mirror|Texto en espejo
+=livePreview|Vista en directo
+=opacity|Opacidad del fondo
+=textSize|Tamaño del texto
+=speed|Velocidad
+=keepInClean|Dejar en la vista limpia
+=emptyHelp|Pega el texto, elige un archivo TXT o Markdown, o usa un enlace directo.
+=replaceHelp|Este guion sustituye al guardado.
+=empty|El guion no tiene texto.
+=loadFailed|No se ha podido cargar el guion. Prueba otra vez.
+=saveFailed|No se ha podido guardar el guion.
+=networkUnavailable|No hay internet.
+=leaveCamera|¿Salir del wifi de la cámara?
+=leaveHelp|La app se vuelve a conectar a la cámara al terminar.
+=continueLoad|Seguir
+@MonitorPresentation/LiveStreamPresentation.swift
+Camera Wi-Fi has no internet|El wifi de la cámara no tiene internet
+No camera|Sin cámara
+Connect a camera to go live.|Conecta una cámara para emitir.
+Good|Bien
+Slow network|Red lenta
+Offline|Sin conexión
+Go live|Emitir
+Connecting|Conectando
+Reconnecting|Volviendo a conectar
+Paste the stream key.|Pega la clave de emisión.
+=cardTitle|Emitir en directo
+=serviceTitle|Servicio
+=serverTitle|Servidor
+=keyTitle|Clave de emisión
+=keyPlaceholder|Pega la clave de emisión
+=qualityTitle|Calidad
+=qualityCameraFeed|Imagen de la cámara
+=cameraRetry|Reintentar
+=showOnMonitorTitle|Botón de emitir en la pantalla
+=lockedWhileLive|No se puede cambiar mientras emites.
+=save|Guardar
+=remove|Quitar
+=paste|Pegar
+=removeTitle|¿Quitar la clave de emisión?
+=startConfirm|Emitir
+=cancel|Cancelar
+=stopTitle|¿Terminar la emisión?
+=stopMessage|Los que miran verán que acaba. La grabación de la cámara sigue.
+=stopConfirm|Terminar
+=stopCancel|Seguir emitiendo
+=pillStop|Parar
+=restart|Empezar otra vez
+=dismiss|Cerrar

@@ -142,7 +142,7 @@ final class AppModel {
             name: FoundCameraIdentity.listTitle(advertisedName: camera.name, modelName: model),
             subtitle: FoundCameraIdentity.listSubtitle(advertisedName: camera.name, modelName: model)
                 + (verified == false ? " · unverified" : ""),
-            status: "Needs approval on the camera")
+            status: "Hay que aceptar en la cámara")
     }
 
     /// The saved cameras: the shared document `OpenPocketCine.Cameras`, merged on every launch
@@ -626,7 +626,7 @@ final class AppModel {
             guard let stored = WatcherRelayKeychain.app.hostPasscodeLookup().usableValue else {
                 shareThisFeed = false
                 OperatorPrefs.shareThisFeed = false
-                session.controlNote = "Sharing could not start"
+                session.controlNote = "No se ha podido compartir"
                 return
             }
             sharePasscode = stored
@@ -645,7 +645,7 @@ final class AppModel {
         if relayHost.encoderFailed {
             shareThisFeed = false
             OperatorPrefs.shareThisFeed = false
-            session.controlNote = "Sharing could not start"
+            session.controlNote = "No se ha podido compartir"
             return
         }
         relayTarget = session.control.target
@@ -654,7 +654,7 @@ final class AppModel {
         session.decoder.onIdentityFrame = relayHost.frameSink()
         relayHost.pollState({ [weak self] in self?.relayState() }, onFailure: { [weak self] in
             self?.setShareThisFeed(false)
-            self?.session.controlNote = "Sharing could not start"
+            self?.session.controlNote = "No se ha podido compartir"
         })
     }
 
@@ -896,10 +896,10 @@ final class AppModel {
         guard UIApplication.shared.applicationState == .active, arm.isCurrent, !camera.controlBusy,
             let target = voiceControlTarget, target.session == source.id, target.session == armedTarget.session,
             target.epoch == armedTarget.epoch, target.mode == armedTarget.mode, let owner = camera.commandOwner
-        else { return "Camera control is unavailable." }
+        else { return "Ahora no se puede manejar la cámara." }
         let lens = camera.voiceOpticalLens
         if command.changesSettings, camera.hasDualOpticalLenses, lens == nil {
-            return "The camera has not reported its active lens."
+            return "La cámara no dice qué lente usa."
         }
         let permit = VoiceCommandPermit {
             voiceControl.preferences.allows(command) && voiceControlTarget == target && session === camera &&
@@ -1096,17 +1096,17 @@ private struct WatcherRecordConfirmation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                model.session.status.isRecording ? "Stop recording?" : "Start recording?",
+                model.session.status.isRecording ? "¿Parar la grabación?" : "¿Empezar a grabar?",
                 isPresented: $model.watcherRecordConfirm,
                 titleVisibility: .visible
             ) {
                 Button(
-                    model.session.status.isRecording ? "Stop" : "Start",
+                    model.session.status.isRecording ? "Parar" : "Grabar",
                     role: model.session.status.isRecording ? .destructive : nil
                 ) {
                     model.confirmWatcherRecording()
                 }
-                Button("Cancel", role: .cancel) {
+                Button("Cancelar", role: .cancel) {
                     model.watcherRecordRequest = nil
                     model.watcherRecordDelivery = nil
                     model.watcherRecordAdmission = nil
@@ -1221,7 +1221,7 @@ struct LinkExperience: View {
         }
         .sheet(item: $diagnostics) { item in MonitorActivityShareSheet(items: [item.url]) }
         .alert(
-            "Couldn't write the diagnostics report",
+            "No se ha podido crear el informe",
             isPresented: Binding(
                 get: { diagnosticsFailure != nil }, set: { if !$0 { diagnosticsFailure = nil } })
         ) {
@@ -1241,7 +1241,7 @@ struct LinkExperience: View {
             content: { MultiviewView() }
         )
         .alert(
-            "Turn on Personal Hotspot",
+            "Enciende el punto de acceso personal",
             isPresented: Binding(
                 get: { model.hotspotQuestion.map { !$0.reaskOnReturn } ?? false },
                 set: {
@@ -1251,15 +1251,15 @@ struct LinkExperience: View {
                 }),
             presenting: model.hotspotQuestion
         ) { _ in
-            Button("Open Settings") {
+            Button("Abrir Ajustes") {
                 model.hotspotQuestion?.reaskOnReturn = true
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
-            Button("Connect") { model.answerHotspot(true) }
-            Button("Cancel", role: .cancel) { model.answerHotspot(false) }
+            Button("Conectar") { model.answerHotspot(true) }
+            Button("Cancelar", role: .cancel) { model.answerHotspot(false) }
         } message: { question in
             Text(
-                "\(question.camera) joins this iPhone’s hotspot “\(question.network)”. Turn on Personal Hotspot and Allow Others to Join (Settings or Control Center), then tap Connect."
+                "\(question.camera) va a entrar en el punto de acceso «\(question.network)». Enciéndelo en Ajustes, con «Permitir a otros conectarse», y pulsa Conectar."
             )
         }
         .onChange(of: model.session.phase) { _, phase in

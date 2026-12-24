@@ -11,7 +11,7 @@ struct LiveDispToggle: View {
     @Environment(\.interfaceLocked) private var interfaceLocked
 
     var body: some View {
-        MonitorChromeButton("Change display mode", size: size) {
+        MonitorChromeButton("Cambiar la vista", size: size) {
             guard !interfaceLocked else { return }
             model.assist.clean.toggle()
             if model.assist.clean {
@@ -37,7 +37,7 @@ struct LiveDispToggle: View {
         }
         .disabled(interfaceLocked)
         .sensoryFeedback(.selection, trigger: model.assist.clean)
-        .accessibilityLabel("Change display mode")
+        .accessibilityLabel("Cambiar la vista")
         .accessibilityValue(model.assist.clean ? "DISP 2 clean" : "DISP 1 live")
         .accessibilityIdentifier("monitor.system.display")
     }

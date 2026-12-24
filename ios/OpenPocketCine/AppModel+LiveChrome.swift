@@ -54,13 +54,13 @@ extension LiveAssistPalette where Host == AppModel, Icon == AssistToolIcon {
 extension SessionRecoveryOverlay where Host == AppModel {
     static func progressDetail(_ phase: ConnectionPhase) -> String {
         switch phase {
-        case .idle, .scanning: "Looking for your camera…"
-        case .connectingGatt, .pairing: "Connecting to your camera…"
-        case .awaitingApproval: "Approve on the camera screen if asked."
-        case .readingWifiCreds, .joiningWifi: "Rejoining camera Wi-Fi…"
-        case .openingDatalink: "Restoring the camera connection…"
-        case .live: "Waiting for a new live picture…"
-        case .failed: "Connection attempt failed. Trying again…"
+        case .idle, .scanning: "Buscando tu cámara…"
+        case .connectingGatt, .pairing: "Conectando con tu cámara…"
+        case .awaitingApproval: "Si la cámara pregunta, acepta en su pantalla."
+        case .readingWifiCreds, .joiningWifi: "Volviendo al wifi de la cámara…"
+        case .openingDatalink: "Recuperando la conexión…"
+        case .live: "Esperando la imagen…"
+        case .failed: "No ha conectado. Pruebo otra vez…"
         }
     }
 }

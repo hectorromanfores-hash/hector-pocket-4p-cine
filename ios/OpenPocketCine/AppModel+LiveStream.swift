@@ -5,7 +5,7 @@ import OpenCineDJI
 import OpenCineStreaming
 
 /// Live streaming's host values: the keychain service, the route from the active connection setup,
-/// the live feed's shape and the clean picture tap on the live decoder. Only "1080p from camera"
+/// the live feed's shape and the clean picture tap on the live decoder. Only "1080p de la cámara"
 /// (`PocketCameraStreamSource`) sends camera commands, to start and end the camera's own stream.
 extension AppModel {
     func makeLiveStream() -> LiveStreamCoordinator {

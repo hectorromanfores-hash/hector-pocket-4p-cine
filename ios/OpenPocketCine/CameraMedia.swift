@@ -7,19 +7,19 @@ import OpenPocketViewCore
 
 /// Operator-facing media notes. Never name a sister app or another camera brand.
 enum MediaOperatorCopy {
-    static let listing = "Listing camera clips…"
-    static let notConnected = "Connect the camera to list clips."
-    static let playbackFailed = "Camera did not enter playback."
-    static let browsingOnCamera = "Playback is open on the camera. Close to return to live view."
-    static let noClips = "No clips on the camera."
-    static let listFailed = "Could not list camera clips."
-    static let notDeletable = "That clip cannot be deleted from here."
-    static let deleteFailed = "Could not delete that clip."
-    static let downloadFailed = "Could not download that clip."
-    static let thumbFailed = "Could not load that thumbnail."
-    static let clipOpenFailed = "Could not open that clip."
-    static let clipLoading = "Loading clip from camera…"
-    static let clipNotCached = "This clip is not cached on the phone."
+    static let listing = "Leyendo los vídeos…"
+    static let notConnected = "Conecta la cámara para ver sus vídeos."
+    static let playbackFailed = "La cámara no ha abierto sus vídeos."
+    static let browsingOnCamera = "La cámara está enseñando sus vídeos. Cierra para volver al directo."
+    static let noClips = "No hay vídeos en la cámara."
+    static let listFailed = "No se han podido leer los vídeos."
+    static let notDeletable = "Ese vídeo no se puede borrar desde aquí."
+    static let deleteFailed = "No se ha podido borrar el vídeo."
+    static let downloadFailed = "No se ha podido descargar el vídeo."
+    static let thumbFailed = "No se ha podido cargar la miniatura."
+    static let clipOpenFailed = "No se ha podido abrir el vídeo."
+    static let clipLoading = "Cargando el vídeo…"
+    static let clipNotCached = "Este vídeo no está guardado en este aparato."
 }
 
 /// Playback-held media list + SoftAP HTTP cache. Owned by `CameraSession`.
