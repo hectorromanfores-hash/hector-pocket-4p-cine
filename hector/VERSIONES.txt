@@ -12,6 +12,24 @@ QUE ES CADA ARCHIVO
 El numero de version sale en la pantalla de inicio de la app.
 
 ------------------------------------------------------------
+VERSION 1.4   (24 dic 2026)
+  CONECTAR
+  - Eliges el wifi de una lista, sin escribir el nombre.
+  - En la calle: con tus datos compartidos o un router.
+  - Codigo QR para que los demas entren en el wifi.
+  - Tu aceptas a cada movil antes de que entre.
+  - Invitado sin la app, con un enlace por WhatsApp.
+  DIRIGIR
+  - Hasta 6 aparatos a la vez, tambien repetidos, cada uno con su nombre.
+    (En el PC: 1 Pocket y 5 mas entre moviles, drones e invitados.)
+  - "Tomo yo la camara", mensajes al que graba e igualar camaras.
+  - Avisos de poca bateria y poco espacio.
+  LA APP
+  - Boton Inicio, aviso de caducidad y de version nueva.
+  - Casi todo en espanol.
+  FALTA PROBARLO CON APARATOS DE VERDAD
+  - 6 a la vez, datos compartidos, invitado y "Tomo yo la camara".
+
 VERSION 1.3   (24 dic 2026)
   - Tu logo HRF Tech Studio en movimiento, al abrir y al vincular la Pocket.
   - La Pocket ensena "HRF" al vincular, en vez de "OSMO" (falta probarlo).
@@ -29,9 +47,7 @@ VERSION 1.0   (24 dic 2026)
   - PC: ver y manejar la Pocket, y mando de juegos.
 
 ------------------------------------------------------------
-PARA LA VERSION 1.4 (sin hacer)
-  - Corregir lo que salga en las pruebas.
-  - Boton "Tomo yo la camara".
+PARA MAS ADELANTE (sin hacer)
+  - Claqueta y sincronizar los videos.
+  - Camaras Sony.
   - Android: pantalla "Dirigir" completa.
-  - Avisar tambien en el iPad si un movil lleva otra version.
-  - Traducir lo que queda en ingles.
