@@ -17,3 +17,11 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Dron: DJI Mini 4 Pro con RC 2 (sin apps ni HDMI). Directo RTMP de DJI Fly (720p, segundos de retraso) recibido por la app en el iPad.
 - Resolver la red: compartir exige estar en el wifi de la Pocket; ver si el RC 2 puede entrar ahí o usar un wifi común.
 - Nunca controlar el dron desde el iPad.
+
+## Todos usan esta app
+- Avisar si dos aparatos llevan versiones distintas. No hace falta compatibilidad con la app de la tienda.
+
+## Futuro: mesa de 4 cámaras
+- Hasta 4 imágenes a la vez en iPad y iPhone: Pocket, dron e iPhones/iPads que graban con su propia cámara. Tocar una = pantalla completa; tocar otra vez = volver a las 4.
+- Partir del Multiview actual (hasta 4 Osmo). Nuevo: modo «Usar este iPhone como cámara» (graba en el móvil a calidad completa y envía una vista previa ligera).
+- Desde el director: ver, grabar/parar todas, avisos. Red: todos en un mismo router; las imágenes de vista previa, en calidad reducida.
