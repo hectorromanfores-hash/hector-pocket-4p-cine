@@ -12,15 +12,18 @@
     struct DirectorRoot: View {
         @AppStorage(DeviceRole.key) private var saved = ""
         @State private var directing = false
+        @State private var wall = false
 
         var body: some View {
             if saved == DeviceRole.phoneCamera.rawValue {
                 PhoneCameraScreen { saved = "" }
             } else if directing {
                 AppRoot()
+            } else if wall {
+                WallScreen { wall = false }
             } else {
                 RoleChooser(
-                    direct: { directing = true },
+                    direct: { directing = true }, watch: { wall = true },
                     film: { saved = DeviceRole.phoneCamera.rawValue })
             }
         }
@@ -28,6 +31,7 @@
 
     private struct RoleChooser: View {
         var direct: () -> Void
+        var watch: () -> Void
         var film: () -> Void
 
         private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
@@ -37,7 +41,8 @@
                 VStack(spacing: 18) {
                     Text("HRF Director").font(.largeTitle.bold())
                     Text("¿Qué vas a hacer con este \(device)?").font(.title3).foregroundStyle(.secondary)
-                    choice("Dirigir", "Ver y mover la Osmo Pocket", "gamecontroller.fill", direct)
+                    choice("Manejar la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
+                    choice("Mesa de cámaras", "Ver a la vez el dron y los móviles", "square.grid.2x2.fill", watch)
                     choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
                 }
                 .frame(maxWidth: 520)
