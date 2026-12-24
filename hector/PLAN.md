@@ -25,3 +25,10 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Hasta 4 imágenes a la vez en iPad y iPhone: Pocket, dron e iPhones/iPads que graban con su propia cámara. Tocar una = pantalla completa; tocar otra vez = volver a las 4.
 - Partir del Multiview actual (hasta 4 Osmo). Nuevo: modo «Usar este iPhone como cámara» (graba en el móvil a calidad completa y envía una vista previa ligera).
 - Desde el director: ver, grabar/parar todas, avisos. Red: todos en un mismo router; las imágenes de vista previa, en calidad reducida.
+
+### Modo «Usar este iPhone como cámara»: que resulte familiar
+- Disposición como la cámara del iPhone: botón rojo abajo, zoom encima, modos deslizando, tocar para enfocar, arrastrar para exposición, girar cámara, última toma. Diseño propio, sin copiar iconos ni nombre de Apple.
+- Recordar el modo: ese iPhone abre directo en la cámara. Guardar en Fotos.
+- Opciones según lo que ofrezca cada iPhone (consultar AVFoundation en el aparato): lentes, 4K, fps, HDR, ProRes, Log, estabilización.
+- Siempre visible y discreto: «El director te está viendo» y aviso si graba a distancia.
+- Si se corta el wifi, la grabación local NO se para.
