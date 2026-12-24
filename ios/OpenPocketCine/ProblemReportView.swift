@@ -25,7 +25,7 @@ struct ReliabilityConsentPrompt: View {
 
     var body: some View {
         ReliabilityConsentSheet(
-            productName: "Héctor Pocket 4P Cine", accent: LiveDesign.accent, onChoice: onChoice,
+            productName: "HRF Director", accent: LiveDesign.accent, onChoice: onChoice,
             privacy: { close in
                 LegalDocumentView(kind: .privacy, onClose: close).environment(model)
             })

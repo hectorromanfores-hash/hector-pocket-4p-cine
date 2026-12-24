@@ -13,7 +13,7 @@ import com.opencapture.opencine.vocabulary.MediaFile
 import com.opencapture.opencine.vocabulary.MediaHTTP
 
 /** The app's gallery share namespace; the root chrome presents what a delivery run prepared. */
-val PocketMediaShare = MediaShare(album = "Héctor Pocket 4P Cine")
+val PocketMediaShare = MediaShare(album = "HRF Director")
 
 /** Captured canonical original IO only; the app-scoped coordinator owns every run. */
 @Composable

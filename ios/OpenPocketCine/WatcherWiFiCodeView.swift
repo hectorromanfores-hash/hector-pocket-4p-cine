@@ -8,7 +8,7 @@ struct WatcherWiFiCodeSheet: View {
 
     var body: some View {
         WatcherWiFiCodeView(
-            appName: "Héctor Pocket 4P Cine", ssid: model.session.joinedSSID,
+            appName: "HRF Director", ssid: model.session.joinedSSID,
             joinCode: model.session.watcherWiFiJoinCode, isLive: model.isLive)
     }
 }

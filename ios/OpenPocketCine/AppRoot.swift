@@ -501,7 +501,7 @@ final class AppModel {
                 return await self.browserHandoff.prepare(route: self.hopRoute, admission: admission)
             },
             open: { await UIApplication.shared.open($0) },
-            internetFailure: MonitorSettingsCopy.browserInternetFailure(app: "Héctor Pocket 4P Cine"))
+            internetFailure: MonitorSettingsCopy.browserInternetFailure(app: "HRF Director"))
     }
 
     /// Frame.io sign-in from Settings: on the camera's Wi-Fi it asks, then leaves through the one
@@ -1159,7 +1159,7 @@ struct LinkExperience: View {
 
     var body: some View {
         AppShell(
-            model: model.shell, brand: ShellBrand(name: "Héctor Pocket 4P Cine"),
+            model: model.shell, brand: ShellBrand(name: "HRF Director"),
             actions: ShellActions(
                 diagnostics: {
                     switch DiagnosticCenter.shared.beginShare(session: model.session) {

@@ -34,7 +34,7 @@ val SavedCamera.wifiSSID: String? get() = routes.firstOrNull { it.kind == RouteK
 val SavedCamera.hotspotSSID: String? get() = routes.firstOrNull { it.kind == RouteKind.PHONE_HOTSPOT }?.network
 
 /** This app's words and camera access-point naming for OpenCine's station-network wizard. */
-val POCKET_STATION_BRAND = StationNetworkBrand(appName = "Héctor Pocket 4P Cine", cameraFamily = "Osmo", cameraNetworkPrefix = "osmo")
+val POCKET_STATION_BRAND = StationNetworkBrand(appName = "HRF Director", cameraFamily = "Osmo", cameraNetworkPrefix = "osmo")
 
 /** The saved shared networks as the station wizard reads them. */
 fun List<MultiviewNetworkStore.Network>.asStationNetworks(): List<StationNetwork> =

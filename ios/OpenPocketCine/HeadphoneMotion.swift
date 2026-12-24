@@ -37,7 +37,7 @@ extension HeadphoneMotionBridge {
     /// This app's bridge: its name in the permission note, the gimbal reach and stream rate.
     static func appBridge() -> HeadphoneMotionBridge {
         HeadphoneMotionBridge(
-            appName: "Héctor Pocket 4P Cine", bounds: HeadTrack.Reach.bounds,
+            appName: "HRF Director", bounds: HeadTrack.Reach.bounds,
             sampleInterval: GimbalStick.streamInterval, hudInterval: LiveChromeThrottle.statusInterval,
             log: ControlLiveLog.line)
     }

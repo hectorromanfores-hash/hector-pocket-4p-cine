@@ -53,7 +53,7 @@ fun MediaLibraryScreen(model: AppModel, onClose: () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalMonitorGlass provides null, LocalMediaBackdropGlass provides false) {
-        MonitorOperatorMediaScreen(library, model.session.connectedCamera?.name ?: "Héctor Pocket 4P Cine", isLive,
+        MonitorOperatorMediaScreen(library, model.session.connectedCamera?.name ?: "HRF Director", isLive,
             operations, colorChoices = colors,
             facts = { record ->
                 val file = controller.file(record)

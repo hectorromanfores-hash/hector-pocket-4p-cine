@@ -27,7 +27,7 @@ workflows:
           set -euo pipefail
           mkdir -p Payload
           cp -R build/dd/Build/Products/Release-iphoneos/OpenPocketCine.app Payload/
-          zip -qry HectorPocket4PCine.ipa Payload
+          zip -qry HRFDirector.ipa Payload
     artifacts:
-      - HectorPocket4PCine.ipa
+      - HRFDirector.ipa
       - build.log

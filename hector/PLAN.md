@@ -1,4 +1,4 @@
-# Plan de Héctor Pocket 4P Cine
+# Plan de HRF Director
 
 Orden: 1) que arranque en el iPad y conecte con la Pocket 4P. 2) lo de abajo, en una sola fabricación. 3) traducción completa.
 Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
@@ -37,4 +37,3 @@ Todo sin cables al usarla (wifi y Bluetooth). Solo iPhone y iPad.
 - Que la misma idea funcione en Android y en PC. Primero iPhone/iPad.
 - El protocolo entre aparatos (vídeo, control, «Tomo yo la cámara») debe ser neutro, sin depender de nada solo de Apple, para poder sumar Android y PC sin rehacerlo.
 - Base: código Android del proyecto original y «Director» para PC.
-- El nombre de la app va a cambiar (pendiente de que Héctor elija).

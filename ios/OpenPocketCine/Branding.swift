@@ -5,7 +5,7 @@ import SwiftUI
 enum AppBrand {
     static var identity: MonitorBrandIdentity {
         MonitorBrandIdentity(
-            name: "Héctor Pocket 4P Cine", monogram: "HRF", accent: { Color(red: 1, green: 176 / 255, blue: 32 / 255) },
+            name: "HRF Director", monogram: "HRF", accent: { Color(red: 1, green: 176 / 255, blue: 32 / 255) },
             glow: Color(red: 150 / 255, green: 92 / 255, blue: 20 / 255))
     }
 }

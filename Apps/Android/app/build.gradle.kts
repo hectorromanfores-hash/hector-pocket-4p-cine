@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.hectorrf.pocket4pcine"
+        applicationId = "com.hectorrf.director"
         minSdk = 29
         targetSdk = 36
         versionCode = resolvedVersionCode

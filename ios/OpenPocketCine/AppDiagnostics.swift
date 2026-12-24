@@ -9,7 +9,7 @@ import UIKit
 /// camera network and OpenCine's Sentry adapter.
 enum AppDiagnostics {
     static let host = DiagnosticsHost(
-        product: "OpenPocketCine", listingName: "Héctor Pocket 4P Cine",
+        product: "OpenPocketCine", listingName: "HRF Director",
         releasePackage: "com.opencapture.openpocketcine",
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "unknown",

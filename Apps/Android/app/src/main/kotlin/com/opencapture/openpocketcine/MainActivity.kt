@@ -211,7 +211,7 @@ private fun OpenPocketCineApp(model: AppModel) {
     }
 
     MonitorAppRoot(
-        brand = MonitorLaunchBrand(R.drawable.opc_app_logo, "Héctor Pocket 4P Cine", Color(0xFF0E0E0E), BrandColors.ink, OpcFonts.sora),
+        brand = MonitorLaunchBrand(R.drawable.opc_app_logo, "HRF Director", Color(0xFF0E0E0E), BrandColors.ink, OpcFonts.sora),
         keepScreenAwake = model.keepScreenAwake,
         reports = MonitorReportsOffer(AppDiagnostics.consent, AppDiagnostics.reporting, AppDiagnostics.host.product) {
             model.privacyOpen = true
@@ -294,7 +294,7 @@ private fun LinkExperience(
     val phase by model.session.phaseFlow.collectAsState()
     val radioOn by model.session.radioOn.collectAsState()
     // The DJI integration declares its nearby tap (pair at once) and setup naming (none).
-    AppShell(model.shell, ShellBrand("Héctor Pocket 4P Cine"),
+    AppShell(model.shell, ShellBrand("HRF Director"),
         ShellActions(
             diagnostics = { DiagnosticCenter.shareReport(context, model.session) },
             reportProblem = { model.problemReportOpen = true },

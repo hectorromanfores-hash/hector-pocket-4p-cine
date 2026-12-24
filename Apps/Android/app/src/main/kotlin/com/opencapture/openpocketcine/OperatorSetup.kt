@@ -25,7 +25,7 @@ import com.opencapture.openpocketcine.lut.LUTPicker
 import com.opencapture.openpocketcine.settings.PanelCloseButton
 import com.opencapture.opencine.cameracontrols.MonitorTeleprompterDialog
 
-object SettingsHelpCopy : OperatorHelpCopy("Héctor Pocket 4P Cine") {
+object SettingsHelpCopy : OperatorHelpCopy("HRF Director") {
     const val PROTOCOL =
         "Camera control speaks DUML over Bluetooth and the camera's Wi-Fi. No DJI SDK is bundled or required."
 }
@@ -74,7 +74,7 @@ internal fun operatorSetupApp(model: AppModel, onOpenTeleprompter: (() -> Unit)?
         theme = "DJI Black", themeHelp = SettingsHelpCopy.THEME,
         protocol = "DUML / BLE + Wi-Fi", protocolHelp = SettingsHelpCopy.PROTOCOL,
         version = formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong()),
-        versionHelp = SettingsHelpCopy.APP_VERSION, termsHelp = "How you can use Héctor Pocket 4P Cine.",
+        versionHelp = SettingsHelpCopy.APP_VERSION, termsHelp = "How you can use HRF Director.",
     ),
     sourceUrl = OpenPocketCineLinks.SOURCE,
     diagnostics = OperatorDiagnostics(

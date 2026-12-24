@@ -62,9 +62,9 @@ extension View {
 enum StartupConnectionCopy {
     static let openSettings = "Open Settings"
     static let localNetworkDenied =
-        "Héctor Pocket 4P Cine necesita permiso de red local para llegar a la cámara. Abre Ajustes, activa Red local para Héctor Pocket 4P Cine y vuelve a intentarlo."
+        "HRF Director necesita permiso de red local para llegar a la cámara. Abre Ajustes, activa Red local para HRF Director y vuelve a intentarlo."
     static let bluetoothDenied =
-        "Héctor Pocket 4P Cine necesita Bluetooth para encontrar la cámara. Abre Ajustes, activa Bluetooth para Héctor Pocket 4P Cine y vuelve a intentarlo."
+        "HRF Director necesita Bluetooth para encontrar la cámara. Abre Ajustes, activa Bluetooth para HRF Director y vuelve a intentarlo."
     static let bluetoothOff =
         "Bluetooth is off. Turn it on in Control Center or Settings, then try again."
     static let bluetoothNotReady = "Bluetooth is not ready yet. Try again in a moment."

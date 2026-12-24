@@ -9,7 +9,7 @@ import SwiftUI
 /// `scripts/stage-legal-resources.py`), with the platform's third-party notices.
 extension MonitorLegalDocuments {
     static let app = MonitorLegalDocuments(
-        wordmark: "Héctor Pocket 4P Cine", privacy: .text(appPrivacy), terms: .text(appTerms),
+        wordmark: "HRF Director", privacy: .text(appPrivacy), terms: .text(appTerms),
         licenses: bundledText([
             resource("LICENSE", extension: "txt", subdirectory: "Legal", in: .main),
             resource("THIRD-PARTY-NOTICES", extension: "txt", subdirectory: "Legal", in: .main),
