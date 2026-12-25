@@ -30,6 +30,13 @@
         @Published var notice: String?
         let drones = WallDrone()
         private let server = WallPhones()
+        /// People who come through the internet.
+        let net = WallNet()
+        /// This device does not direct: it passes on what it carries to the director of its group.
+        var load: DirectorStage.Load?
+        private var uplinks: [String: NetUplink] = [:]
+        private var nudged: [String: Date] = [:]
+        @Published var fromDirector: String?
 
         init() {
             server.changed = { [weak self] sources in
@@ -38,6 +45,7 @@
                     self?.tidy()
                 }
             }
+            net.port = { [server] in server.door }
             server.asked = { [weak self] requests in
                 MainActor.assumeIsolated { self?.requests = requests }
             }
@@ -57,9 +65,16 @@
 
         func start() {
             UIApplication.shared.isIdleTimerDisabled = true
-            server.start()
+            WallDrone.sharing = load != nil
+            if load == nil {
+                server.start()
+                net.start()
+            } else {
+                Whereabouts.shared.start()
+                if load == .drone, drones.sources.isEmpty { drones.add() }
+            }
             if !drones.sources.isEmpty { drones.start() }
-            if pocket == nil, WallPocket.remembered { usePocket() }
+            if pocket == nil, load != .drone, WallPocket.remembered { usePocket() }
             tidy()
         }
 
@@ -88,12 +103,94 @@
         func stop() {
             UIApplication.shared.isIdleTimerDisabled = false
             server.stop()
+            net.stop()
+            uplinks.values.forEach { $0.close() }
+            uplinks = [:]
             drones.stop()
+        }
+
+        /// The group's link, made the first time it is wanted.
+        func openGroup() {
+            if NetGroup.mine == nil { NetGroup.make() }
+            net.start()
+        }
+
+        var pins: [WallMapSheet.Pin] {
+            filming.compactMap { source in
+                guard let place = source.place else { return nil }
+                let icon = source.carried == "drone" ? "airplane" : source.carried == "pocket" ? "camera.fill" : "iphone"
+                return .init(id: source.id, name: source.name, icon: icon, at: .init(latitude: place.lat, longitude: place.lon))
+            }
+        }
+
+        var bridgeState: String { uplinks.values.map(\.state).sorted().first ?? (load == .pocket ? "Añade tu Osmo para que el director la vea" : "Preparando…") }
+        var bridgeWatched: Bool { uplinks.values.contains(where: \.watched) }
+
+        /// One line to the director for each camera that is here, while it is here.
+        private func passOn() {
+            guard load != nil, NetMember.shared.room != nil else { return }
+            var here: Set<String> = []
+            let owner = UserDefaults.standard.string(forKey: "hrf.my-name").flatMap { $0.isEmpty ? nil : $0 }
+            for source in drones.sources {
+                here.insert(source.id)
+                if uplinks[source.id] == nil {
+                    let link = NetUplink(key: source.id, kind: .drone, name: owner.map { "\(source.name) de \($0)" } ?? source.name)
+                    link.command = { [weak self] in self?.obey($0, slot: nil) }
+                    source.onSample = { [decoder = link.decoder] in decoder.sample($0, key: $1) }
+                    uplinks[source.id] = link
+                }
+            }
+            if let pocket {
+                for slot in pocket.slots {
+                    let key = "osmo\(slot)", tile = pocket.session.tiles[slot]
+                    here.insert(key)
+                    let link: NetUplink
+                    if let old = uplinks[key] {
+                        link = old
+                    } else {
+                        link = NetUplink(key: key, kind: .pocket, name: owner.map { "Osmo de \($0)" } ?? "Osmo")
+                        link.command = { [weak self] in self?.obey($0, slot: slot) }
+                        link.report = { [weak pocket] in
+                            guard let tile = pocket?.session.tiles[slot] else { return [:] }
+                            let status = tile.settings
+                            return [
+                                "recording": tile.recordingActive == true, "battery": status.batteryPercent,
+                                "free_mb": status.sdTotalMb > 0 ? status.sdFreeMb : status.storageFreeMb,
+                            ]
+                        }
+                        uplinks[key] = link
+                    }
+                    if tile.onPicture == nil { tile.onPicture = { [decoder = link.decoder] in decoder.hevc($0) } }
+                    // Nothing to open yet: the camera sends a whole picture when it is asked.
+                    if link.pictures == 0, tile.hasPicture, Date().timeIntervalSince(nudged[key] ?? .distantPast) > 5 {
+                        nudged[key] = Date()
+                        tile.askWholePicture()
+                    }
+                }
+            }
+            for (key, link) in uplinks where !here.contains(key) {
+                link.close()
+                uplinks[key] = nil
+            }
+            uplinks.values.forEach { $0.tick() }
+        }
+
+        private func obey(_ command: PhoneCommand, slot: Int?) {
+            switch command.name {
+            case "message":
+                guard !command.text.isEmpty else { return }
+                fromDirector = command.text
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                UIAccessibility.post(notification: .announcement, argument: command.text)
+            case "record": if let slot { pocket?.record(command.on, only: slot) }
+            default: break
+            }
         }
 
         func tick() {
             sources.forEach { $0.checkLive() }
             pocket?.tick()
+            passOn()
             tidy()
             objectWillChange.send()
         }
@@ -166,7 +263,7 @@
         func match(kelvin: Int?, size: String?, rate: Int?) {
             guard !matching else { return }
             matching = true
-            for source in phones where !source.recording {
+            for source in phones where !source.recording && source.carried == nil {
                 if let size { source.command?(["cmd": "set", "key": "res", "text": source.offer("res", like: size) ?? size]) }
                 if let rate { source.command?(["cmd": "set", "key": "fps", "text": String(rate)]) }
                 if let kelvin { source.command?(["cmd": "set", "key": "wb", "text": kelvin == 0 ? "" : String(kelvin)]) }
@@ -188,6 +285,8 @@
 
     /// The Pockets, the drones and the phones at once. Touch one to see it large with its settings.
     struct WallScreen: View {
+        /// What this phone carries for the director of its group; nil when it directs.
+        var load: DirectorStage.Load?
         var leave: () -> Void
         @StateObject private var model = WallModel()
         @Environment(\.scenePhase) private var scenePhase
@@ -198,7 +297,7 @@
         private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
         private enum Sheet: String, Identifiable {
-            case pocket, phone, guest, match
+            case pocket, phone, guest, match, group, map
             var id: String { rawValue }
         }
 
@@ -214,7 +313,14 @@
             .foregroundStyle(.white)
             .preferredColorScheme(.dark)
             .persistentSystemOverlays(.hidden)
-            .onAppear { model.start() }
+            .onAppear {
+                model.load = load
+                model.start()
+                if load == .pocket, !WallPocket.remembered {
+                    model.usePocket()
+                    sheet = .pocket
+                }
+            }
             .onDisappear { model.stop() }
             .onReceive(tick) { _ in model.tick() }
             .onChange(of: scenePhase) { _, phase in
@@ -243,13 +349,28 @@
             .sheet(item: $sheet) { which in
                 switch which {
                 case .pocket:
-                    if let pocket = model.pocket { WallPocketSheet(pocket: pocket, full: model.full) { sheet = nil } }
+                    if let pocket = model.pocket { WallPocketSheet(pocket: pocket, full: model.full, sharesByDefault: load != nil) { sheet = nil } }
                 case .phone: WallInviteSheet { sheet = nil }
                 case .guest: WallGuestSheet(guest: guest) { sheet = nil }
+                case .group: WallGroupSheet(net: model.net) { sheet = nil }
+                case .map: WallMapSheet(pins: model.pins) { sheet = nil }
                 case .match: WallMatchSheet(apply: model.match) { sheet = nil }
                 }
             }
             .background { if let pocket = model.pocket { WallPocketMonitor(pocket: pocket) } }
+            .overlay {
+                if let text = model.fromDirector {
+                    Text(text).font(.system(size: 34, weight: .bold)).multilineTextAlignment(.center).minimumScaleFactor(0.5)
+                        .foregroundStyle(.black).padding(24).frame(maxWidth: 520)
+                        .background(PhoneStyle.amber, in: RoundedRectangle(cornerRadius: 22))
+                        .padding(24)
+                        .onTapGesture { model.fromDirector = nil }
+                        .task(id: text) {
+                            try? await Task.sleep(for: .seconds(6))
+                            if !Task.isCancelled { model.fromDirector = nil }
+                        }
+                }
+            }
             .alert("Mensaje a los móviles", isPresented: $writing) {
                 TextField("Escribe el mensaje", text: $text)
                 Button("Enviar") {
@@ -276,11 +397,37 @@
             .padding(.top, 56)
         }
 
-        private var bar: some View {
+        /// For whoever carries a camera: the way back and whether the director sees it.
+        private var carrierBar: some View {
+            HStack(spacing: 10) {
+                Button { model.close(then: leave) } label: { Label("Inicio", systemImage: "house.fill") }.disabled(model.leaving)
+                Spacer(minLength: 0)
+                Label(model.bridgeState, systemImage: model.bridgeWatched ? "eye.fill" : "hourglass")
+                    .foregroundStyle(model.bridgeWatched ? PhoneStyle.amber : .white)
+                if load == .pocket {
+                    Button {
+                        model.usePocket()
+                        sheet = .pocket
+                    } label: { Label("Osmo", systemImage: "camera.fill") }
+                }
+            }
+            .buttonStyle(.bordered)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+
+        @ViewBuilder private var bar: some View { if load == nil { directorBar } else { carrierBar } }
+
+        private var directorBar: some View {
             HStack(spacing: 10) {
                 Button { model.close(then: leave) } label: { Label("Inicio", systemImage: "house.fill") }.disabled(model.leaving)
                 Spacer(minLength: 0)
                 Menu {
+                    Button("Por internet", systemImage: "antenna.radiowaves.left.and.right") {
+                        model.openGroup()
+                        sheet = .group
+                    }
                     Button("Una Pocket", systemImage: "camera.fill") {
                         model.usePocket()
                         sheet = .pocket
@@ -302,6 +449,7 @@
                         Label("Mensaje", systemImage: "text.bubble.fill")
                     }
                 }
+                if !model.pins.isEmpty { Button { sheet = .map } label: { Label("Mapa", systemImage: "map.fill") } }
                 if model.phones.count + model.pocketCount > 1 {
                     Button { sheet = .match } label: { Label("Igualar", systemImage: "equal.circle.fill") }
                 }
@@ -322,8 +470,8 @@
             let places = model.places.filter { model.big == nil || $0.id == model.big }
             if places.isEmpty {
                 VStack(spacing: 10) {
-                    Text("Esperando a las cámaras").font(.title2.bold())
-                    Text("Pulsa «Añadir» y elige: Pocket, dron o móvil.").foregroundStyle(.secondary)
+                    Text(load == nil ? "Esperando a las cámaras" : "Esperando a tu Osmo").font(.title2.bold())
+                    Text(load == nil ? "Pulsa «Añadir» y elige: Pocket, dron o móvil." : "Pulsa «Osmo» y conéctala.").foregroundStyle(.secondary)
                     BrandMark(width: 220).padding(.top, 14)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -420,11 +568,11 @@
                 }
                 .modifier(
                     WallLabels(
-                        name: source.name, clock: source.recording ? WallControls.clock(source.elapsed) : nil,
+                        name: source.name + (source.throughNet ? " · internet" : ""), clock: source.recording ? WallControls.clock(source.elapsed) : nil,
                         warnings: source.warnings))
                 .contentShape(Rectangle())
                 .onTapGesture { point in
-                    if !large { open() } else if source.isPhone, !source.guest { focus(point, box.size) }
+                    if !large { open() } else if source.isPhone, !source.guest, source.carried == nil { focus(point, box.size) }
                 }
             }
         }
@@ -435,7 +583,11 @@
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Esperando al dron…").font(.headline)
-                    Text("1. Conecta su mando a este mismo wifi.")
+                    if WallDrone.sharing {
+                        Text("1. En Ajustes › Punto de acceso personal, activa «Permitir a otros conectarse». Conecta el mando a ese wifi.")
+                    } else {
+                        Text("1. Conecta su mando a este mismo wifi.")
+                    }
                     Text("2. En DJI Fly: ··· → Transmisión → directo → RTMP.")
                     Text("3. Escribe esta dirección:")
                     Text(WallDrone.address.map { "rtmp://\($0):\(WallDrone.port)/\(WallDrone.path(source.drone))" } ?? "Este aparato no está en ningún wifi")
@@ -674,20 +826,20 @@
                         ForEach(lenses, id: \.self) { lens in
                             Button(String(format: "%g×", lens)) { source.command?(["cmd": "zoom", "value": lens]) }
                         }
-                        if !source.guest {
+                        if !source.guest, source.carried == nil {
                             Button("−") { light(-0.5) }.accessibilityLabel("Más oscuro")
                             Text(String(format: "%+.1f", number("bias"))).font(.footnote.monospacedDigit())
                             Button("+") { light(0.5) }.accessibilityLabel("Más claro")
                         }
-                        Button(source.photoMode ? "Foto" : source.recording ? "Parar " + Self.clock(source.elapsed) : "Grabar") {
+                        if source.carried == "drone" { Text("Lo maneja su piloto").foregroundStyle(.secondary) } else { Button(source.photoMode ? "Foto" : source.recording ? "Parar " + Self.clock(source.elapsed) : "Grabar") {
                             source.command?(source.photoMode ? ["cmd": "photo"] : ["cmd": "record", "on": !source.recording])
                         }
-                        .tint(PhoneStyle.rec)
+                        .tint(PhoneStyle.rec) }
                         Button("Todas", action: close)
                     }
                     .buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.6)
                     HStack(spacing: 8) {
-                        if !source.guest {
+                        if !source.guest, source.carried == nil {
                             let held = source.status["held"] as? Bool ?? false
                             Button(held ? "Se la dejo al operador" : "Tomo yo la cámara") {
                                 source.command?(["cmd": "hold", "on": !held])

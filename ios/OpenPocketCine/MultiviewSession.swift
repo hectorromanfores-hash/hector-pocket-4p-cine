@@ -265,6 +265,14 @@ final class MultiviewSession {
             }
             port.tile = self
         }
+        /// Whoever passes this picture on through the internet (Director/NetUplink).
+        @ObservationIgnored var onPicture: (([UInt8]) -> Void)?
+        /// Asks the camera for a whole picture, for someone who has just started to look.
+        func askWholePicture() {
+            guard let driver, let camera, !recovering else { return }
+            driver.startLiveView(receiver: camera.model.liveViewEnableReceiver)
+            lastEnable = Date()
+        }
         var lastEnable = Date.distantPast
         var enableSends = 0
         var pendingAssistHandoff = false
@@ -293,6 +301,7 @@ final class MultiviewSession {
             }
             driver.onAccessUnit = { [weak tile, weak driver] bytes in
                 guard let tile, let driver, tile.driver === driver else { return }
+                tile.onPicture?(bytes)
                 if tile.decoder.decode(accessUnit: bytes) {
                     // Per access unit: re-writing these notified the whole tile view
                     // at the feed rate.
@@ -630,6 +639,7 @@ extension MultiviewSession: MultiviewHost {
             tile.recordingObservation = nil
             tile.responses.removeAll()
             tile.hasPicture = false
+            tile.onPicture = nil
             tile.decoder.onHandoffNeedsIDR = nil
             tile.pendingAssistHandoff = false
             tile.enableSends = 0

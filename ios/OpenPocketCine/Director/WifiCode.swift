@@ -56,13 +56,16 @@
 
     /// Reads one Wi-Fi code with this device's camera.
     struct WifiCodeReader: UIViewRepresentable {
-        var found: (String, String) -> Void
+        var found: (String, String) -> Void = { _, _ in }
+        /// Any other code: true when it is the one expected.
+        var other: ((String) -> Bool)?
 
         final class Host: UIView, AVCaptureMetadataOutputObjectsDelegate {
             let session = AVCaptureSession()
             private let queue = DispatchQueue(label: "hrf.wifi-code")
             private lazy var preview = AVCaptureVideoPreviewLayer(session: session)
             var found: ((String, String) -> Void)?
+            var other: ((String) -> Bool)?
 
             func start() {
                 preview.videoGravity = .resizeAspectFill
@@ -95,6 +98,12 @@
                 _ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection
             ) {
                 for case let code as AVMetadataMachineReadableCodeObject in objects {
+                    if let text = code.stringValue, let other {
+                        guard other(text) else { continue }
+                        self.other = { _ in false }
+                        stop()
+                        return
+                    }
                     guard let text = code.stringValue, let wifi = WifiCode.read(text) else { continue }
                     found?(wifi.name, wifi.password)
                     found = nil
@@ -107,6 +116,7 @@
         func makeUIView(context: Context) -> Host {
             let view = Host()
             view.found = found
+            view.other = other
             view.start()
             return view
         }

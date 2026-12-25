@@ -15,6 +15,17 @@
         private let lock = NSLock()
         private var wantsKey = true
         private var lastTime = CMTime.invalid
+        private var rate = PhoneMonitorEncoder.nearby
+        private var applied = 0
+
+        /// On the same Wi-Fi there is room to spare; through the internet the link says how much.
+        static let nearby = 3_500_000
+
+        func setRate(_ bits: Int) {
+            lock.lock()
+            rate = max(200_000, bits)
+            lock.unlock()
+        }
 
         func requestKeyframe() {
             lock.lock()
@@ -24,15 +35,27 @@
 
         func encode(_ sample: CMSampleBuffer) {
             guard let source = CMSampleBufferGetImageBuffer(sample) else { return }
-            let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            encode(source, at: CMSampleBufferGetPresentationTimeStamp(sample))
+        }
+
+        func encode(_ source: CVPixelBuffer, at time: CMTime) {
             // At most 30 pictures a second, whatever the recording rate.
             if lastTime.isValid, CMTimeGetSeconds(CMTimeSubtract(time, lastTime)) < 0.030 { return }
             lastTime = time
 
+            lock.lock()
+            let rate = self.rate
+            lock.unlock()
+            // A narrow network gets a smaller picture rather than a broken one.
+            let side = rate >= 900_000 ? 1280.0 : rate >= 450_000 ? 960.0 : 640.0
             let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
-            let scale = min(1, 1280 / Double(max(width, height)))
+            let scale = min(1, side / Double(max(width, height)))
             let target = (width: Int(Double(width) * scale) / 2 * 2, height: Int(Double(height) * scale) / 2 * 2)
             if session == nil || target != size { open(target) }
+            if let session, applied != rate {
+                applied = rate
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: rate))
+            }
             guard let session, let transfer, let pool = VTCompressionSessionGetPixelBufferPool(session) else { return }
 
             var scaled: CVPixelBuffer?
@@ -86,7 +109,7 @@
                 (kVTCompressionPropertyKey_RealTime, kCFBooleanTrue),
                 (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
                 (kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel),
-                (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: 3_500_000)),
+                (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: Self.nearby)),
                 (kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: 30)),
                 (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 2)),
                 (kVTCompressionPropertyKey_MaxFrameDelayCount, NSNumber(value: 0)),
@@ -94,6 +117,7 @@
             for (key, value) in properties { VTSessionSetProperty(created, key: key, value: value) }
             VTCompressionSessionPrepareToEncodeFrames(created)
             session = created
+            applied = 0
             size = target
         }
 

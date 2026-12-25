@@ -1,0 +1,8 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>HRF Director · Entrar en el grupo</title>
+<style>*{box-sizing:border-box;margin:0}body{min-height:100vh;background:#0d0d0d;color:#fff;font:18px/1.45 system-ui,sans-serif;display:grid;place-items:center;padding:24px}main{width:100%;max-width:420px;display:grid;gap:18px}img{width:220px;border-radius:14px;justify-self:center}h1{font-size:28px;line-height:1.15}a.go{display:block;text-align:center;background:#ffb020;color:#111;font-weight:700;font-size:20px;padding:18px;border-radius:16px;text-decoration:none}p{color:#c9c9c9}b{color:#fff}.err{color:#ff8a80}</style></head><body><main>
+<img src="../invitado/marca.gif" alt="HRF Tech Studio" width="300" height="81">
+<h1>Entrar en el grupo del director</h1>
+<a class="go" id="go" href="#">Abrir HRF Director</a>
+<p id="how">Se abre la app y te pregunta qué llevas: el iPhone, la Osmo o el dron.</p>
+<p><b>¿No se abre?</b> Necesitas la app HRF Director 1.5 o más nueva en este iPhone. Pídesela al director.</p></main>
+<script>const c=(location.hash.slice(1).match(/^[a-z0-9]{16,40}$/)||[''])[0],g=document.getElementById('go');if(c)g.href='hrfdirector://grupo/'+c;else{g.hidden=true;const h=document.getElementById('how');h.className='err';h.textContent='El enlace está incompleto. Pide al director que te lo mande otra vez.'}</script></body></html>

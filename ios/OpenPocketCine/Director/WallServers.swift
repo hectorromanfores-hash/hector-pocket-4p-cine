@@ -37,6 +37,8 @@
         var asked: (([WallRequest]) -> Void)?
 
         private static let port: NWEndpoint.Port = 47990
+        /// Where it really listens, for the people who come through the internet (WallNet). Main thread.
+        private(set) var door: UInt16 = 47990
         /// How many phones fit beside the other cameras. Main thread writes, this queue reads.
         private var limit = 6
         private let queue = DispatchQueue(label: "hrf.wall.phones")
@@ -136,7 +138,9 @@
             listener.service = NWListener.Service(name: "Director \(device)", type: PhoneWire.service)
             listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
             listener.stateUpdateHandler = { [weak self] state in
-                guard let self, case .failed = state else { return }
+                guard let self else { return }
+                if case .ready = state, let port = self.listener?.port?.rawValue { DispatchQueue.main.async { self.door = port } }
+                guard case .failed = state else { return }
                 self.listener?.cancel()
                 self.listener = nil
                 self.queue.asyncAfter(deadline: .now() + 2) { self.listen(on: .any) }
@@ -360,7 +364,9 @@
         }
 
         /// This device's address for the controller: its Wi-Fi or, sharing its data, its own network.
-        static var address: String? { address(on: "bridge") ?? address(on: "en0") }
+        /// Sharing its data, its network appears when the first one joins, always with the same address.
+        static var address: String? { address(on: "bridge") ?? (sharing ? "172.20.10.1" : address(on: "en0")) }
+        static var sharing = false
 
         private static func address(on wanted: String) -> String? {
             var list: UnsafeMutablePointer<ifaddrs>?

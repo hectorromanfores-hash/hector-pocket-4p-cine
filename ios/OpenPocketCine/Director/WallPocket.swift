@@ -340,6 +340,7 @@
     struct WallPocketSheet: View {
         @ObservedObject var pocket: WallPocket
         var full: Bool
+        var sharesByDefault = false
         var done: () -> Void
         @State private var sharing = false
         @State private var name = ""
@@ -364,7 +365,8 @@
             }
             .preferredColorScheme(.dark)
             .onAppear {
-                sharing = pocket.sharesData
+                sharing = pocket.sharesData || (sharesByDefault && pocket.savedNetwork.isEmpty)
+                if sharing, sharesByDefault { byHand = true }
                 name = pocket.savedNetwork
                 password = name.isEmpty ? "" : pocket.savedPassword(name, sharing: sharing)
             }

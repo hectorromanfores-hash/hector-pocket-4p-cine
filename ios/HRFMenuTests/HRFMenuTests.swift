@@ -31,6 +31,51 @@ final class HRFMenuTests: XCTestCase {
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: "/tmp/hrf-shots/\(name).jpg"))
     }
 
+    /// The internet link for real: first however it can, then only through the public relay.
+    @MainActor func testInternet() {
+        for relay in ["0", "1"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["HRF_NETTEST"] = "1"
+            app.launchEnvironment["HRF_RELAY"] = relay
+            app.launch()
+            let text = app.staticTexts["nettest"]
+            XCTAssertTrue(text.waitForExistence(timeout: 20))
+            let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'INTERNET OK'"), object: text)
+            let result = XCTWaiter().wait(for: [ok], timeout: 60)
+            print("HRF-RESULT internet relay=\(relay) \(text.label)")
+            if relay == "0" { XCTAssertEqual(result, .completed, text.label) }
+            app.terminate()
+        }
+    }
+
+    /// The group: the director's link, the app opened by it, and what each one carries.
+    @MainActor func testGroup() {
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dirigir")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Añadir"].waitForExistence(timeout: 10))
+        app.buttons["Añadir"].tap()
+        app.buttons["Por internet"].tap()
+        XCTAssertTrue(app.staticTexts["Listo: ya pueden entrar"].waitForExistence(timeout: 30))
+        shot("grupo-director")
+        app.terminate()
+        app.launch()
+        app.open(URL(string: "hrfdirector://grupo/abcdefghijkmnpqrstuvwxyz")!)
+        XCTAssertTrue(app.staticTexts["¿Qué llevas?"].waitForExistence(timeout: 15))
+        shot("grupo-entrar")
+        app.staticTexts["Un dron"].tap()
+        XCTAssertTrue(app.staticTexts["Esperando al dron…"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 6)
+        shot("grupo-dron")
+        app.buttons["Inicio"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Grupo por internet")).firstMatch.tap()
+        app.staticTexts["Una Osmo Pocket"].tap()
+        XCTAssertTrue(app.staticTexts["Añadir una Pocket"].waitForExistence(timeout: 10))
+        shot("grupo-osmo")
+    }
+
     /// The way back never covers another button of the Pocket's own screens.
     @MainActor func testHomeCoversNothing() {
         continueAfterFailure = true

@@ -97,6 +97,8 @@
             camera.encoder.output = { [weak link] data, key, micros in
                 link?.sendVideo(data, key: key, micros: micros)
             }
+            link.onRate = { [weak camera] rate in camera?.encoder.setRate(rate) }
+            Whereabouts.shared.start()
             link.onNeedKeyframe = { [weak camera] in camera?.encoder.requestKeyframe() }
             link.onCommand = handle
             camera.start()
@@ -162,7 +164,7 @@
         private func report() {
             UIDevice.current.isBatteryMonitoringEnabled = true
             let elapsed = camera.startedAt.map { Date().timeIntervalSince($0) } ?? 0
-            link.sendStatus([
+            var status: [String: Any] = [
                 "recording": camera.recording, "elapsed": Int(elapsed), "zoom": (camera.zoom * 10).rounded() / 10,
                 "lenses": camera.lenses, "bias": Double(camera.bias),
                 "battery": Int(max(0, UIDevice.current.batteryLevel) * 100),
@@ -171,7 +173,10 @@
                     ? "Foto" : "\(camera.settings.resolution.rawValue) · \(camera.settings.fps)",
                 "color": camera.settings.color.rawValue, "mode": camera.settings.mode == .photo ? "photo" : "video",
                 "options": PhoneRemoteOptions.list(camera), "held": held,
-            ])
+            ]
+            if link.connected == PhoneLink.farName { status["net"] = true }
+            status.merge(Whereabouts.shared.status) { _, new in new }
+            link.sendStatus(status)
         }
 
         // MARK: picture
@@ -503,13 +508,13 @@
                             LabeledContent("Te está viendo", value: name)
                             Button("Dejar de enseñar mi cámara", role: .destructive) { link.forgetDirector() }
                         } else {
-                            Text("Buscando al director en este wifi…").foregroundStyle(.secondary)
+                            Text(NetMember.shared.room == nil ? "Buscando al director en este wifi…" : "Buscando al director por wifi y por internet…").foregroundStyle(.secondary)
                             Button("Volver a buscar") { link.searchAgain() }
                         }
                     } header: {
                         Text("Director")
                     } footer: {
-                        Text("Los dos aparatos tienen que estar en el mismo wifi. Si se corta, la grabación sigue en este móvil.")
+                        Text("Por wifi o por internet, si has entrado en su grupo. Si se corta, la grabación sigue en este móvil.")
                     }
                     Section {
                         Button("Cambiar: quiero dirigir") {

@@ -59,6 +59,14 @@
         private var pending = 0
         private var dropping = false
         private var lastStatus = Data()
+        // The group's director, reached through the internet when there is none on this Wi-Fi.
+        private var tunnelOpen = false
+        private var tunnelLive = false
+        private var tunnelRefused = false
+        private static let tunnelKey = "cam"
+        static let farName = "El director"
+        /// Bits a second worth sending.
+        var onRate: ((Int) -> Void)?
         private let acceptedKey = "hrf.accepted-directors"
 
         private var accepted: Set<String> {
@@ -66,7 +74,7 @@
             set { UserDefaults.standard.set(Array(newValue), forKey: acceptedKey) }
         }
 
-        private static var deviceID: String {
+        static var deviceID: String {
             let key = "hrf.device-id"
             if let id = UserDefaults.standard.string(forKey: key) { return id }
             let id = UUID().uuidString
@@ -79,6 +87,7 @@
                 guard !self.running else { return }
                 self.running = true
                 self.browse()
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.openTunnel() } }
             }
         }
 
@@ -89,7 +98,11 @@
                 self.browser = nil
                 self.drop()
                 self.target = nil
-                DispatchQueue.main.async { self.asking = nil }
+                self.tunnelOpen = false
+                DispatchQueue.main.async {
+                    self.asking = nil
+                    MainActor.assumeIsolated { NetMember.shared.close(Self.tunnelKey) }
+                }
             }
         }
 
@@ -109,6 +122,10 @@
         /// Stops showing the picture to the current director and forgets the permission.
         func forgetDirector() {
             queue.async {
+                if self.tunnelLive {
+                    self.tunnelRefused = true
+                    DispatchQueue.main.async { MainActor.assumeIsolated { NetMember.shared.close(Self.tunnelKey) } }
+                }
                 if let target = self.target {
                     self.accepted.remove(target.id)
                     self.refused.insert(target.id)
@@ -122,8 +139,52 @@
         func searchAgain() {
             queue.async {
                 self.refused.removeAll()
+                self.tunnelRefused = false
                 self.choose()
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.openTunnel() } }
             }
+        }
+
+        // MARK: through the internet
+
+        @MainActor private func openTunnel() {
+            guard NetMember.shared.room != nil else { return }
+            NetMember.shared.link(Self.tunnelKey) { [weak self] event in
+                guard let self else { return }
+                self.queue.async { self.tunnel(event) }
+            }
+        }
+
+        private func tunnel(_ event: NetPipe.Event) {
+            guard running else { return }
+            switch event {
+            case .open:
+                tunnelOpen = true
+                enterTunnel()
+            case .shut:
+                tunnelOpen = false
+                if tunnelLive { drop() }
+                choose()
+            case .data(let body): if tunnelLive { handle(body) }
+            case .key: if tunnelLive { onNeedKeyframe?() }
+            case .rate(let rate): if tunnelLive { onRate?(rate) }
+            default: break
+            }
+        }
+
+        private func enterTunnel() {
+            guard running, tunnelOpen, !tunnelLive, !tunnelRefused, connection == nil else { return }
+            tunnelLive = true
+            ready = true
+            pending = 0
+            dropping = false
+            onRate?(1_200_000)
+            sendHello()
+            DispatchQueue.main.async {
+                self.asking = nil
+                self.connected = Self.farName
+            }
+            onNeedKeyframe?()
         }
 
         // MARK: discovery
@@ -165,7 +226,13 @@
         private func choose() {
             guard running, connection == nil else { return }
             if let known = found.first(where: { accepted.contains($0.id) }) {
+                if tunnelLive { drop() }
                 connect(known)
+                return
+            }
+            if tunnelLive { return }
+            if tunnelOpen, !tunnelRefused {
+                enterTunnel()
                 return
             }
             let next = found.first { !refused.contains($0.id) }
@@ -193,6 +260,7 @@
                     self.ready = true
                     self.pending = 0
                     self.dropping = false
+                    self.onRate?(PhoneMonitorEncoder.nearby)
                     self.sendHello()
                     self.receive(connection)
                     DispatchQueue.main.async { self.connected = director.id }
@@ -207,6 +275,7 @@
 
         private func drop() {
             ready = false
+            tunnelLive = false
             connection?.stateUpdateHandler = nil
             connection?.cancel()
             connection = nil
@@ -233,7 +302,12 @@
         }
 
         private func send(_ kind: PhoneWire.Kind, _ payload: Data) {
-            guard ready, let connection else { return }
+            guard ready else { return }
+            if tunnelLive {
+                DispatchQueue.main.async { MainActor.assumeIsolated { NetMember.shared.send(Self.tunnelKey, kind, payload) } }
+                return
+            }
+            guard let connection else { return }
             let data = PhoneWire.frame(kind, payload)
             pending += data.count
             connection.send(
@@ -302,6 +376,10 @@
                 let other = json["v"] as? Int ?? PhoneWire.version
                 if json["refused"] as? Bool == true {
                     // The director said no: this phone stops asking until «Volver a buscar».
+                    if tunnelLive {
+                        tunnelRefused = true
+                        DispatchQueue.main.async { MainActor.assumeIsolated { NetMember.shared.close(Self.tunnelKey) } }
+                    }
                     if let target { refused.insert(target.id); accepted.remove(target.id) }
                     drop()
                     target = nil

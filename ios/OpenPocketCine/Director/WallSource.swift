@@ -21,6 +21,8 @@
         /// Sends an order to a phone; the drone is only watched.
         var command: (([String: Any]) -> Void)?
         var needKeyframe: (() -> Void)?
+        /// Whoever passes this picture on (NetUplink). Network queue.
+        var onSample: ((CMSampleBuffer, Bool) -> Void)?
 
         private var format: CMVideoFormatDescription?
         private var parameterSets: [Data] = []
@@ -36,6 +38,15 @@
 
         var recording: Bool { status["recording"] as? Bool ?? false }
         var guest: Bool { web != nil }
+        /// A drone or a Pocket that someone else's phone passes on.
+        var carried: String? { status["kind"] as? String }
+        var throughNet: Bool { status["net"] as? Bool ?? false }
+        var place: (lat: Double, lon: Double)? {
+            guard let lat = (status["lat"] as? NSNumber)?.doubleValue, let lon = (status["lon"] as? NSNumber)?.doubleValue,
+                abs(lat) <= 90, abs(lon) <= 180
+            else { return nil }
+            return (lat, lon)
+        }
         private func number(_ key: String) -> Int? { (status[key] as? NSNumber)?.intValue }
 
         /// A phone with a version before 1.4: it films, but it does not show messages nor hand its camera over.
@@ -195,6 +206,7 @@
                 first[kCMSampleAttachmentKey_DisplayImmediately] = true
                 if !key { first[kCMSampleAttachmentKey_NotSync] = true }
             }
+            onSample?(sample, key)
             DispatchQueue.main.async {
                 self.last = Date()
                 if !self.live { self.live = true }

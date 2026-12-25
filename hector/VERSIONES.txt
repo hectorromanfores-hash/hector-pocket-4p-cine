@@ -12,6 +12,14 @@ QUE ES CADA ARCHIVO
 El numero de version sale en la pantalla de inicio de la app.
 
 ------------------------------------------------------------
+VERSION 1.5 (25 dic 2026)
+  - Cada uno con su propio internet: el director manda un enlace y ve los
+    iPhone, la Osmo y el dron esten donde esten. En el iPad y en el PC.
+  - Un iPhone puede llevar la Osmo o el dron en su punto de acceso personal
+    y ensenarselos al director.
+  - Mapa con el sitio de cada uno, solo si da permiso.
+  - Android no cambia: sigue siendo la 1.4.
+
 VERSION 1.4.3 (25 dic 2026)
   - iPad: el wifi se pone enfocando un codigo, sin escribir. Si lo escribes,
     un ojo para ver la clave.

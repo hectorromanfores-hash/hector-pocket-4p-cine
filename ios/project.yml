@@ -166,7 +166,7 @@ targets:
         # Live streaming (OpenCineStreamingApple) sends the microphone's sound with the picture.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Graba el sonido de tus vídeos, y sirve para las órdenes de voz y los directos que tú inicies."
         # iOS names the current Wi-Fi only to apps with precise location (Add setup › Wi-Fi).
-        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Usa la ubicación solo para saber en qué wifi estás. No se guarda ni se comparte."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Enseña al director de tu grupo dónde estás, solo si tú lo activas, y sirve para saber en qué wifi estás."
         # The Mac module offers the Mac's Wi-Fi as the network new cameras join.
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription[sdk=macosx*]": "Usa la ubicación solo para saber en qué wifi estás. No se guarda ni se comparte."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES

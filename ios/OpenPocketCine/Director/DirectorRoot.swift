@@ -10,15 +10,28 @@
 
     /// Where this device is. Kept outside the views, so nothing that rebuilds them sends the person back to the menu.
     @MainActor final class DirectorStage: ObservableObject {
-        enum Screen { case menu, wall, pocket, camera }
+        /// What a phone brings to the director of its group.
+        enum Load { case pocket, drone }
+        enum Screen: Equatable {
+            case menu, wall, pocket, camera
+            case bridge(Load)
+        }
         static let shared = DirectorStage()
 
         @Published private(set) var screen: Screen
+        /// A group's link was opened: ask what this phone carries.
+        @Published var showsGroup = false
 
         private init() {
             // An iPhone that films opens straight on its camera. An iPad directs: it always starts on the menu.
             let films = UserDefaults.standard.string(forKey: DeviceRole.key) == DeviceRole.phoneCamera.rawValue
             screen = films && UIDevice.current.userInterfaceIdiom == .phone ? .camera : .menu
+        }
+
+        func open(_ link: URL) {
+            guard link.scheme == "hrfdirector", let code = NetGroup.read(link.absoluteString) else { return }
+            NetMember.shared.join(code)
+            if screen == .menu { showsGroup = true }
         }
 
         func go(_ next: Screen) {
@@ -32,13 +45,24 @@
         @ObservedObject private var stage = DirectorStage.shared
 
         var body: some View {
-            switch stage.screen {
+            #if targetEnvironment(simulator)
+                if NetSelfTest.wanted { NetSelfTest() } else { pages }
+            #else
+                pages
+            #endif
+        }
+
+        private var pages: some View {
+            Group { switch stage.screen {
             case .camera: PhoneCameraScreen { stage.go(.menu) }
             case .pocket: PocketOnly { stage.go(.menu) }
-            case .wall: WallScreen { stage.go(.menu) }
+            case .wall: WallScreen(load: nil) { stage.go(.menu) }
+            case .bridge(let load): WallScreen(load: load) { stage.go(.menu) }
             case .menu:
-                RoleChooser(direct: { stage.go(.pocket) }, watch: { stage.go(.wall) }, film: { stage.go(.camera) })
-            }
+                RoleChooser(direct: { stage.go(.pocket) }, watch: { stage.go(.wall) }, film: { stage.go(.camera) }, group: { stage.showsGroup = true })
+            } }
+            .onOpenURL { stage.open($0) }
+            .sheet(isPresented: $stage.showsGroup) { GroupSheet { stage.go($0) } }
         }
     }
 
@@ -85,6 +109,7 @@
         var direct: () -> Void
         var watch: () -> Void
         var film: () -> Void
+        var group: () -> Void
 
         private static let version =
             Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -107,6 +132,9 @@
                 choice("Dirigir", "Dirigir la Pocket, el dron y los móviles a la vez", "square.grid.2x2.fill", watch)
                 choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
                 choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
+                choice(
+                    "Grupo por internet", NetMember.shared.room == nil ? "Entrar con el enlace de tu director" : "Enseñar al director tu cámara, la Osmo o el dron",
+                    "antenna.radiowaves.left.and.right", group)
                 BrandMark().padding(.top, 10).allowsHitTesting(false)
                 Text("Versión \(Self.version)").font(.footnote).foregroundStyle(.secondary)
                 AppNews(version: Self.version)
