@@ -15,7 +15,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.2';
+export const VERSION = '1.2.1';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -85,7 +85,7 @@ export class Cloud {
   }
   /** `pass` lets the same open app come back after a cut without asking for the face again. */
   enter(l, u, d) {
-    l.state.user = u.id; l.state.device = d.id; l.state.face = null; d.seen = Date.now(); this.changed?.();
+    l.state.user = u.id; l.state.device = d.id; l.state.face = null; if (d.shut) { delete d.shut; this.save(); } d.seen = Date.now(); this.changed?.();
     const pass = crypto.randomBytes(24).toString('base64url'), now = Date.now(); for (const [k, p] of this.passes) if (p.until < now) this.passes.delete(k);
     this.passes.set(sha(pass), { device: d.id, until: now + 12 * 3600e3 }); return { ...this.me(u), pass, face: !!d.face };
   }
@@ -110,7 +110,8 @@ export class Cloud {
   async token(m, l) {
     const h = sha(m.token); for (const u of this.data.users) for (const d of u.devices) if (same(d.h, h)) {
       if (d.ok) {
-        const p = m.pass && this.passes.get(sha(m.pass)); if (!d.face || (p && p.device === d.id && p.until > Date.now())) return this.enter(l, u, d);
+        const p = m.pass && this.passes.get(sha(m.pass)); if ((!d.face && !d.shut) || (p && p.device === d.id && p.until > Date.now())) return this.enter(l, u, d);
+        if (!d.face) return { again: true, name: u.name };
         l.state.face = { user: u.id, device: d.id, ask: crypto.randomBytes(32).toString('base64url') }; return { look: { id: d.face.id, ask: l.state.face.ask }, name: u.name };
       }
       if (this.pending.has(d.id)) { this.pending.get(d.id).line = l; l.state.wants = d.id; return { wait: true }; }
@@ -147,13 +148,15 @@ export class Cloud {
   }
   async does(l, m) {
     switch (m.op) {
-      case 'hi': return m.token ? this.token(m, l) : { out: true };
+      case 'hi': return { ...(m.token ? await this.token(m, l) : { out: true }), v: VERSION };
       case 'join': return this.join(m, l);
       case 'login': return this.login(m, l);
       case 'face': return this.face(m, l);
     }
     const u = this.user(l.state.user); if (!u) return { out: true };
-    if (m.op === 'bye') { u.devices = u.devices.filter(d => d.id !== l.state.device); await this.save(); this.left(l); l.state = {}; return { out: true }; }
+    if (m.op === 'bye') {
+      // The phone stays known: next time it only has to show who holds it.
+      const d = u.devices.find(x => x.id === l.state.device); if (d) d.shut = true; for (const [k, p] of this.passes) if (p.device === l.state.device) this.passes.delete(k); await this.save(); this.left(l); l.state = {}; return { out: true }; }
     if (m.op === 'faceon') { await this.faceOn(m, l, u); return; }
     if (['invite', 'answer', 'people', 'kick', 'role'].includes(m.op)) {
       if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');

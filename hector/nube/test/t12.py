@@ -18,7 +18,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p=s.path.split('?')[0].lstrip('/') or 'index.html'
         try:b=open(W+p,'rb').read()
         except: s.send_error(404);return
-        if p=='index.html': b=b.replace(b'connect-src wss://hrf-puente.hectorromanfores.workers.dev',b'connect-src ws://127.0.0.1:8787')
+        if p=='index.html': b=b.replace(b'wss://hrf-puente.hectorromanfores.workers.dev',b'ws://127.0.0.1:8787')
         s.send_response(200); s.send_header('Content-Type','text/html' if p.endswith('html') else 'text/javascript' if p.endswith('js') else 'image/png'); s.end_headers(); s.wfile.write(b)
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1',8096),H).serve_forever,daemon=True).start()
 M=subprocess.Popen(['python3','/home/claude/nube/test/llm.py']) if LLM else None; time.sleep(1)

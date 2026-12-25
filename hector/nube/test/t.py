@@ -9,13 +9,14 @@ class H(http.server.BaseHTTPRequestHandler):
         p=s.path.split('?')[0].lstrip('/') or 'index.html'
         try:b=open(W+p,'rb').read()
         except: s.send_error(404);return
-        if p=='index.html': b=b.replace(b'connect-src wss://hrf-puente.hectorromanfores.workers.dev',b'connect-src ws://127.0.0.1:8787')
+        if p=='index.html': b=b.replace(b'wss://hrf-puente.hectorromanfores.workers.dev',b'ws://127.0.0.1:8787')
+        if p=='app.js' and OLD[0]: OLD[0]-=1; b=b.replace(b"const MINE = '",b"const MINE = 'vieja")
         s.send_response(200); s.send_header('Content-Type','text/html' if p.endswith('html') else 'text/javascript' if p.endswith('js') else 'image/png'); s.end_headers(); s.wfile.write(b)
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1',8099),H).serve_forever,daemon=True).start()
 env={**os.environ,'NUBE_HOME':N+'/home','NUBE_PORT':'47811','NUBE_BRIDGE':'ws://127.0.0.1:8787/','NUBE_PAGE':'http://localhost:8099/','NUBE_TOOLS':json.dumps({'ffmpeg':'ffmpeg','ffprobe':'ffprobe'})}
 def pc(): return subprocess.Popen(['node','panel.mjs','--callado','NUBETEST'],cwd='/home/claude/nube/pc',env=env,stdout=open('/tmp/nube.log','a'),stderr=subprocess.STDOUT)
 P=pc(); time.sleep(3)
-bad=[]
+bad=[]; OLD=[0]
 def ok(n,c,x=''): print('OK   ' if c else 'FALLO',n,x,flush=True); c or bad.append(n)
 def f(name,data): open(N+'/'+name,'wb').write(data); return N+'/'+name
 def atom(k,b): return (len(b)+8).to_bytes(4,'big')+k+b
@@ -79,6 +80,11 @@ with sync_playwright() as p:
     q.reload(); signup(q,'José','clave-jose-1'); q.wait_for_selector('text=la próxima vez?'); q.wait_for_timeout(300); q.screenshot(path=N+'/m9.png'); q.click('.blue .yes'); q.wait_for_selector('text=Hecho.'); q.reload(); q.wait_for_selector('text=De todos'); ok('entra con la cara',True)
     cd.send('WebAuthn.setUserVerified',{'authenticatorId':vid,'isUserVerified':False}); q.reload(); q.wait_for_selector('text=Hola, José'); q.wait_for_timeout(1500); q.screenshot(path=N+'/m10.png'); ok('otra cara no entra',q.locator('text=De todos').count()==0 and ask(q,{'op':'ls','path':''}).get('out')==True)
     q.click('text=Entrar con mi contraseña'); q.fill('input[name=password]','clave-jose-1'); q.click('button.big'); q.wait_for_selector('text=De todos'); ok('con contraseña sí',True)
+    # an old page renews itself
+    OLD[0]=1; q.reload(); q.wait_for_timeout(4000); ok('se actualiza sola',OLD[0]==0 and 'vieja' not in q.evaluate('MINE'),q.evaluate('MINE')); q.click('text=Entrar con mi contraseña'); q.fill('input[name=password]','clave-jose-1'); q.click('button.big'); q.wait_for_selector('text=De todos')
+    # leaving and coming back
+    q.click('text=Salir (José)'); q.wait_for_selector('text=Hola, José'); ok('salir: fuera',ask(q,{'op':'ls','path':''}).get('out')==True); q.reload(); q.wait_for_selector('text=Hola, José'); cd.send('WebAuthn.setUserVerified',{'authenticatorId':vid,'isUserVerified':True}); q.click('text=Entrar con Touch ID'); q.wait_for_selector('text=De todos'); ok('salir y volver con la cara',True); q.reload(); q.wait_for_selector('text=De todos')
+    d.click('text=Salir (Dani)'); d.wait_for_selector('text=Entra en HRF'); d.reload(); d.wait_for_selector('text=Entra en HRF'); ok('sin contraseña no',ask(d,{'op':'ls','path':''}).get('out')==True); d.fill('input[name=password]','clave-dani-9'); d.click('button.big'); d.wait_for_selector('text=De todos'); ok('salir y volver sin permiso del dueño',True)
     # cut in the middle, PC restarted
     m.reload(); m.wait_for_selector('text=De todos'); ok('vuelve sola',True); m.wait_for_timeout(3000)
     g2=f('LARGO.MOV',atom(b'ftyp',b'qt  ')+atom(b'mdat',os.urandom(240_000_000))+atom(b'moov',b'iPhone 18'))

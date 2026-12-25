@@ -70,7 +70,8 @@ Responde siempre con el filtro COMPLETO que hay que usar ahora, sumando lo que y
     const past = t.said.flatMap(x => [{ role: 'user', content: x.u }, { role: 'assistant', content: x.a }]).slice(-8);
     const shown = t.shown.slice(0, 8).map((i, n) => { const c = this.eye.get(i); return c ? `${n + 1}. ${c.nombre}: ${c.que.slice(0, 90)}` : ''; }).filter(Boolean).join('\n');
     const m = await this.brain.think([{ role: 'system', content: sys }, ...past, { role: 'user', content: `Filtro de antes: ${JSON.stringify(t.f)}\nEnseñadas:\n${shown || 'ninguna'}\n\nAhora dice: «${text}»` }], schema, { max: 350, first: true });
-    const f = m.filtro, ok = d => (/^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d)) ? d : ''); f.desde = ok(f.desde); f.hasta = ok(f.hasta); m.dice = String(m.dice || '').slice(0, 300); return m;
+    const f = m.filtro, ok = d => (/^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d)) ? d : ''); f.desde = ok(f.desde); f.hasta = ok(f.hasta); // «yo», «mi novio»: who is in a picture is not known yet, so it cannot be asked of it.
+    f.conceptos = f.conceptos.map(x => x.filter(w => !/^(yo|mi|mi (novi[oa]|mujer|marido|pareja|herman[oa]|madre|padre|hij[oa])|foto|v[ií]deo|imagen|persona)$/i.test(w.trim()))).filter(x => x.length); m.dice = String(m.dice || '').slice(0, 300); return m;
   }
   async word(t, text, r) {
     const n = r.list.length, str = { type: 'string' }, schema = { type: 'object', additionalProperties: false, required: ['dice', 'opciones'], properties: { dice: str, opciones: { type: 'array', maxItems: 4, items: str } } };

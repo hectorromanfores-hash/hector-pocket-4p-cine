@@ -1,6 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
+const MINE = '1.2.1';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -72,13 +73,18 @@ async function heard(what, m) {
   if (what === 'wrong') { page(box(el('h1', {}, 'Este enlace no es de este PC'), el('p', {}, 'Pide uno nuevo.'))); return; }
   if (what === 'off' || what === 'down') { status(); if (!sending || !seen) away(what === 'off'); return; }
   if (what === 'way') return status();
-  if (what === 'up') { try { const r = await line.ask({ op: 'hi', token: mem.get('token') || undefined, pass }); arrived(r); } catch (e) { /* it calls again */ } return; }
+  if (what === 'up') { try { const r = await line.ask({ op: 'hi', token: mem.get('token') || undefined, pass }); renew(r.v); arrived(r); } catch (e) { /* it calls again */ } return; }
   if (m.op === 'me') arrived(m); else if (m.op === 'asks') { asked = m.asks || []; if (seen === 'files') files(); else if (seen === 'people') people(); } else if (m.op === 'out') { note(m.why, true); arrived({ out: true }); }
+}
+/** The PC has another version: this page may be an old one that the phone keeps. It asks for the new one, once. */
+async function renew(v) {
+  if (!v || v === MINE || sending || mem.get('tried') === v) return; mem.set('tried', v);
+  try { await Promise.all(['./', 'index.html', 'app.js', 'linea.js', 'qrcode.js', 'sw.js'].map(f => fetch(f, { cache: 'reload' }))); if (!sending) location.reload(); } catch (e) { /* next time */ }
 }
 function arrived(r) {
   if (r.pass) pass = r.pass;
   if (r.in) { const back = state === 'in' && seen; me = { ...me, ...r }; asked = r.asks || asked; state = 'in'; line.direct(); status(); goOn(); if (!back || seen === 'files') open(back ? cur : ''); else if (seen === 'people') people(); return; }
-  talk = []; minis.clear(); state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r);
+  talk = []; minis.clear(); state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r); if (r.again) return form(false);
   mem.set('token', null); me = null; pass = undefined; form(!!link.code && !mem.get('name'));
 }
 function status() { const s = $('#way'); s.textContent = !line || !line.ready ? 'Sin conexión' : line.straight() ? 'Directo' : 'Conectado'; s.className = line && line.ready ? 'ok' : ''; }
@@ -159,7 +165,7 @@ async function trash(act) {
     t.length > 1 && el('button', { class: 'big red', onclick: () => confirm(`¿Vaciar la papelera? Se borran ${t.length} cosas para siempre.`) && trash({ op: 'purge', ids: t.map(x => x.id) }) }, 'Vaciar la papelera'));
 }
 async function say(a, yes) { try { asked = (await line.ask({ op: 'answer', id: a.id, yes })).asks || []; files(); } catch (e) { note(why(e), true); } }
-async function leave() { if (sending) return note('Espera a que acabe de guardar.', true); if (!confirm('¿Salir? Para volver tendrás que poner tu contraseña.')) return; try { await line.ask({ op: 'bye' }); } catch (e) { /* it leaves anyway */ } arrived({ out: true }); }
+async function leave() { if (sending) return note('Espera a que acabe de guardar.', true); if (!confirm(`¿Salir? Para volver te pedirá ${me.face ? FACE + ' o ' : ''}tu contraseña.`)) return; pass = undefined; look.once = true; let r = { again: true }; try { await line.ask({ op: 'bye' }); r = await line.ask({ op: 'hi', token: mem.get('token') || undefined }); } catch (e) { /* it leaves anyway */ } me = null; talk = []; minis.clear(); arrived(r); }
 
 // ---- people (only the owner)
 const ROLES = { dueño: 'Dueño', acceso: 'Ve todas las carpetas', equipo: 'Su carpeta y Compartida' };

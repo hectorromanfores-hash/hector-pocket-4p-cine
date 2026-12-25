@@ -61,7 +61,7 @@ export class Brain {
   async wake() {
     if (this.mock) return this.mock; if (!this.ready) throw new Error('sin preparar'); if (this.proc && this.up) return `http://127.0.0.1:${this.port}`; if (this.waking) return this.waking;
     return this.waking = (async () => {
-      const t0 = Date.now(); if (!this.proc) {
+      const t0 = this.used = Date.now(); if (!this.proc) {
         const p = this.proc = spawn(this.tools.server, ['-m', path.join(this.dir, 'cabeza.gguf'), '--mmproj', path.join(this.dir, 'ojos.gguf'), '--host', '127.0.0.1', '--port', String(this.port), '--api-key', this.key, '-c', '8192', '-np', '1', '-ngl', '99', '--image-max-tokens', '1024', '--no-webui'], { windowsHide: true, cwd: path.dirname(this.tools.server), stdio: ['ignore', 'ignore', 'pipe'] });
         let tail = ''; p.stderr.on('data', d => { tail = (tail + d).slice(-3000); }); p.on('error', e => { tail += e.message; }); p.on('close', c => { if (this.proc === p) { this.proc = null; this.up = false; } if (c && !p.asked) console.error('asistente cerrado', c, tail.split('\n').slice(-6).join(' | ')); });
       }
