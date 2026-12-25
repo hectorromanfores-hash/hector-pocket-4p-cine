@@ -34,11 +34,34 @@
         var body: some View {
             switch stage.screen {
             case .camera: PhoneCameraScreen { stage.go(.menu) }
-            case .pocket: AppRoot(makeModel: { PocketApp.model })
+            case .pocket: PocketOnly { stage.go(.menu) }
             case .wall: WallScreen { stage.go(.menu) }
             case .menu:
                 RoleChooser(direct: { stage.go(.pocket) }, watch: { stage.go(.wall) }, film: { stage.go(.camera) })
             }
+        }
+    }
+
+    /// The Pocket's own monitor, with the way back while there is no picture yet.
+    private struct PocketOnly: View {
+        var leave: () -> Void
+
+        var body: some View {
+            VStack(spacing: 0) {
+                AppRoot(makeModel: { PocketApp.model })
+                if PocketApp.model.shell.monitor == nil {
+                    Button {
+                        PocketApp.model.disconnect()
+                        leave()
+                    } label: {
+                        Label("Inicio", systemImage: "house.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                }
+            }
+            .background(Color.black.ignoresSafeArea())
         }
     }
 

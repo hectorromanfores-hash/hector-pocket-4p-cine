@@ -38,9 +38,13 @@
         var guest: Bool { web != nil }
         private func number(_ key: String) -> Int? { (status[key] as? NSNumber)?.intValue }
 
+        /// A phone with a version before 1.4: it films, but it does not show messages nor hand its camera over.
+        var outdated: Bool { isPhone && !guest && !status.isEmpty && status["held"] == nil }
+
         /// What needs attention before it stops a take.
         var warnings: [String] {
             var out: [String] = []
+            if outdated { out.append("Actualiza la app de este móvil") }
             if let battery = number("battery"), (1...20).contains(battery) { out.append("Batería \(battery) %") }
             if let free = number("free_mb"), (1..<5_000).contains(free) {
                 out.append("Quedan " + String(format: "%.1f", Double(free) / 1_000) + " GB")

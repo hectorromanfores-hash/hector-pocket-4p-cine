@@ -301,6 +301,8 @@
         @State private var password = ""
         @State private var reading = false
         @State private var joining = false
+        @State private var byHand = false
+        @State private var showsKey = false
 
         private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
@@ -328,6 +330,7 @@
                         name = found
                         password = key
                         reading = false
+                        use()
                     }
                     .ignoresSafeArea()
                     .navigationTitle("Enfoca el QR del wifi")
@@ -337,62 +340,80 @@
             }
         }
 
+        private var busy: Bool { joining || pocket.session.configuringNetwork }
+
+        private func use() {
+            guard !name.isEmpty, !busy else { return }
+            joining = true
+            Task {
+                await pocket.join(name.trimmingCharacters(in: .whitespaces), password: password, sharing: sharing)
+                joining = false
+                // What went wrong is only of use beside the name and the key.
+                if pocket.session.networkSetupError != nil { byHand = true }
+            }
+        }
+
         @ViewBuilder private var wifi: some View {
             let session = pocket.session
             Section {
-                Picker("Dónde estáis", selection: $sharing) {
-                    Text("Hay wifi o router").tag(false)
-                    Text("Comparto mis datos").tag(true)
+                Button { reading = true } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 34))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(busy ? "Un momento…" : "Enfocar el código del wifi").font(.headline)
+                            Text("No hay que escribir nada").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if busy { Spacer(); ProgressView() }
+                    }
+                    .padding(.vertical, 8)
                 }
-                .pickerStyle(.segmented)
+                .disabled(busy)
             } header: {
-                Text("1. El wifi de todos")
+                Text("1. El wifi de todos, solo la primera vez")
             } footer: {
-                Text(
-                    sharing
-                        ? "En Ajustes › Punto de acceso personal, activa «Permitir a otros conectarse» y vuelve aquí enseguida. El nombre es el de este \(device); la clave sale en esa pantalla."
-                        : "El wifi en el que está ahora este \(device). La Pocket entrará en él. Solo se pide la primera vez.")
+                Text("El código sale en el PC: Añadir › Código del wifi. O en un iPhone: app Contraseñas › Wifi › tu wifi › Mostrar código QR.")
             }
             Section {
-                Button { pocket.findNetworks() } label: {
+                DisclosureGroup("Escribirlo a mano", isExpanded: $byHand) {
                     HStack {
-                        Label(pocket.searching ? "Buscando con la Pocket…" : "Buscar wifis cercanos", systemImage: "wifi")
-                        if pocket.searching { Spacer(); ProgressView() }
+                        TextField("Nombre del wifi", text: $name)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button(pocket.searching ? "Buscando…" : "Buscar") { pocket.findNetworks() }
+                            .buttonStyle(.borderless).disabled(pocket.searching || busy)
                     }
-                }
-                .disabled(pocket.searching || joining)
-                ForEach(pocket.networks, id: \.self) { network in
-                    Button {
-                        name = network
-                        password = pocket.savedPassword(network, sharing: sharing)
-                    } label: {
-                        HStack {
-                            Text(network)
-                            Spacer()
-                            if network == name { Image(systemName: "checkmark").foregroundStyle(PhoneStyle.amber) }
+                    ForEach(pocket.networks, id: \.self) { network in
+                        Button {
+                            name = network
+                            password = pocket.savedPassword(network, sharing: sharing)
+                        } label: {
+                            HStack {
+                                Text(network)
+                                Spacer()
+                                if network == name { Image(systemName: "checkmark").foregroundStyle(PhoneStyle.amber) }
+                            }
                         }
                     }
-                }
-                Button { reading = true } label: { Label("Leer un QR de wifi", systemImage: "qrcode.viewfinder") }
-            } footer: {
-                Text(pocket.searchProblem ?? "Buscar tarda hasta medio minuto. Para el QR: en otro iPhone, app Contraseñas › Wifi › tu wifi › Mostrar código QR.")
-            }
-            Section {
-                TextField("Nombre del wifi", text: $name)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Clave del wifi", text: $password)
-                Button(joining || session.configuringNetwork ? "Un momento…" : "Usar este wifi") {
-                    joining = true
-                    Task {
-                        await pocket.join(name.trimmingCharacters(in: .whitespaces), password: password, sharing: sharing)
-                        joining = false
+                    if let problem = pocket.searchProblem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
+                    HStack {
+                        Group {
+                            if showsKey { TextField("Clave del wifi", text: $password) } else { SecureField("Clave del wifi", text: $password) }
+                        }
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button { showsKey.toggle() } label: { Image(systemName: showsKey ? "eye.slash" : "eye") }
+                            .buttonStyle(.borderless).accessibilityLabel(showsKey ? "Ocultar la clave" : "Ver la clave")
                     }
+                    Button(busy ? "Un momento…" : "Usar este wifi") { use() }.bold().disabled(name.isEmpty || busy)
                 }
-                .bold()
-                .disabled(name.isEmpty || joining || session.configuringNetwork)
-            } footer: {
                 if let problem = session.networkSetupError { Text(problem).foregroundStyle(.red) }
             }
+            Section {
+                Toggle("Estamos en la calle: comparto mis datos", isOn: $sharing)
+            } footer: {
+                if sharing {
+                    Text("En Ajustes › Punto de acceso personal, activa «Permitir a otros conectarse» y vuelve aquí enseguida. Escribe a mano el nombre de este \(device) y la clave que sale en esa pantalla.")
+                }
+            }
+            .onChange(of: sharing) { _, on in if on { byHand = true } }
         }
 
         @ViewBuilder private var cameras: some View {
@@ -418,7 +439,7 @@
             } header: {
                 Text("2. Toca tu Pocket")
             } footer: {
-                Text("Si la Pocket enseña HRF en su pantalla, acepta.")
+                Text("Si la Pocket pregunta en su pantalla, acepta. Si ya la habías vinculado, no pregunta nada.")
             }
             if pocket.slots.isEmpty {
                 Section {

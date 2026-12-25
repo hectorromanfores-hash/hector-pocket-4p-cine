@@ -53,10 +53,18 @@ index 5a29e91..c9eb490 100644
              return Commands.pairApprovalAck(seq: seq)
          case .session5310:
 diff --git a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
-index 429349e..dc5d81a 100644
+index 429349e..aa4e82e 100644
 --- a/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
 +++ b/Sources/OpenCineDJIApple/DjiAppleWiFiJoiner.swift
-@@ -22,6 +22,9 @@ public enum DjiAppleWiFiJoiner {
+@@ -5,6 +5,7 @@ import Network
+ import NetworkExtension
+ import OpenCineCore
+ import OpenCineDJI
++import UIKit
+ 
+ /// Joins the camera's SoftAP with the credentials read over BLE. Requires the
+ /// `com.apple.developer.networking.HotspotConfiguration` entitlement. The camera is an
+@@ -22,6 +23,9 @@ public enum DjiAppleWiFiJoiner {
          case stillOnOtherBody(String)
          /// Personal Hotspot is hosting, so iOS never takes a camera AP address.
          case personalHotspot
@@ -66,16 +74,16 @@ index 429349e..dc5d81a 100644
          public var errorDescription: String? {
              switch self {
              case .failed(let s):
-@@ -32,6 +35,8 @@ public enum DjiAppleWiFiJoiner {
+@@ -32,6 +36,8 @@ public enum DjiAppleWiFiJoiner {
                  "camera Wi-Fi joined but 192.168.2.x never appeared. \(CameraSoftAPSwitch.frequencyHint)"
              case .stillOnOtherBody(let ssid):
                  "couldn't switch from \(ssid) \u{2014} tap Connect again"
 +            case .manualJoin(let ssid, let passphrase):
-+                "Entra tú en el wifi de la cámara: abre Ajustes > Wi-Fi, elige \(ssid) y escribe la clave \(passphrase). Después vuelve aquí y pulsa Reintentar."
++                "La clave ya está copiada. Abre Ajustes > Wi-Fi, toca \(ssid), pega la clave y vuelve aquí. Pulsa Reintentar. Clave: \(passphrase)"
              case .personalHotspot: "Turn off Personal Hotspot, then try again. While it is on, this iPhone cannot join the camera Wi-Fi."
              }
          }
-@@ -41,6 +46,7 @@ public enum DjiAppleWiFiJoiner {
+@@ -41,6 +47,7 @@ public enum DjiAppleWiFiJoiner {
          /// Hotspot is known to leave the saved credentials valid.
          public static func rejectsCredentials(_ error: Error) -> Bool {
              if case JoinError.personalHotspot = error { return false }
@@ -83,7 +91,7 @@ index 429349e..dc5d81a 100644
              return true
          }
      }
-@@ -130,6 +136,12 @@ public enum DjiAppleWiFiJoiner {
+@@ -130,6 +137,12 @@ public enum DjiAppleWiFiJoiner {
              host.journal("wifi: already on \(ssid) with a camera address, no apply")
              return
          }
@@ -96,7 +104,7 @@ index 429349e..dc5d81a 100644
          leave(ssids: Array(kick), mutations: mutations)
          await leaveOtherOsmoSoftAPs(except: ssid, host: host, mutations: mutations)
  
-@@ -178,6 +190,12 @@ public enum DjiAppleWiFiJoiner {
+@@ -178,6 +191,18 @@ public enum DjiAppleWiFiJoiner {
              } catch let refusal as CameraHotspotJoinRefusal where !refusal.retryMayJoin {
                  // A decline or a wrong name or key: asking again would only repeat it.
                  throw refusal
@@ -105,6 +113,12 @@ index 429349e..dc5d81a 100644
 +                && [.internalError, .systemDenied, .userUnauthorized, .systemConfiguration].contains(refusal.reason)
 +            {
 +                host.journal("wifi: automatic join unavailable, asking for a manual join")
++                // Only on this device and only for a while.
++                await MainActor.run {
++                    UIPasteboard.general.setItems(
++                        [["public.utf8-plain-text": passphrase]],
++                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
++                }
 +                throw JoinError.manualJoin(ssid: ssid, passphrase: passphrase)
              } catch JoinError.timedOut {
                  // iOS has not answered: "Wants to Join" may still be up. The next apply of this

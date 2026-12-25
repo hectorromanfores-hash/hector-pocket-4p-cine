@@ -153,7 +153,14 @@
             pocket?.record(on)
         }
 
-        func message(_ text: String) { filming.forEach { $0.command?(["cmd": "message", "text": text]) } }
+        func message(_ text: String, to targets: [WallSource]? = nil) {
+            let targets = targets ?? filming
+            targets.forEach { $0.command?(["cmd": "message", "text": text]) }
+            let old = targets.filter(\.outdated).map(\.name)
+            notice = old.isEmpty
+                ? "Enviado: \(text)"
+                : "\(old.joined(separator: " y ")) no lo verá: tiene una versión antigua de HRF Director. Actualízala."
+        }
 
         /// The same whites, size and speed on every camera that offers them. Not while it records.
         func match(kelvin: Int?, size: String?, rate: Int?) {
@@ -200,7 +207,7 @@
                 bar
                 GeometryReader { box in content(box.size) }
                 if let source = model.sources.first(where: { $0.id == model.big }) {
-                    WallControls(source: source, remove: { model.remove(source) }) { model.big = nil }
+                    WallControls(source: source, send: { model.message($0, to: [source]) }, remove: { model.remove(source) }) { model.big = nil }
                 }
             }
             .background(Color.black.ignoresSafeArea())
@@ -604,6 +611,7 @@
     /// The phone says which settings it has; this draws them.
     private struct WallControls: View {
         @ObservedObject var source: WallSource
+        var send: (String) -> Void
         var remove: () -> Void
         var close: () -> Void
         @State private var naming = false
@@ -688,7 +696,7 @@
                         }
                         Menu("Mensaje") {
                             ForEach(WallMessages.ready, id: \.self) { text in
-                                Button(text) { source.command?(["cmd": "message", "text": text]) }
+                                Button(text) { send(text) }
                             }
                             Button("Escribir otro…") { writing = true }
                         }
@@ -714,7 +722,7 @@
             .alert("Mensaje para \(source.name)", isPresented: $writing) {
                 TextField("Escribe el mensaje", text: $text)
                 Button("Enviar") {
-                    if !text.isEmpty { source.command?(["cmd": "message", "text": String(text.prefix(120))]) }
+                    if !text.isEmpty { send(String(text.prefix(120))) }
                     text = ""
                 }
                 Button("Cancelar", role: .cancel) { text = "" }

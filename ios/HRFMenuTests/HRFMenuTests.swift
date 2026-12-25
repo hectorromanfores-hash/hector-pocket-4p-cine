@@ -31,5 +31,30 @@ final class HRFMenuTests: XCTestCase {
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: "/tmp/hrf-shots/\(name).jpg"))
     }
 
+    /// In and out of the Pocket's monitor, and the first page of adding one to the wall.
+    @MainActor func testWays() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solo la Pocket")).firstMatch.tap()
+        let home = app.buttons["Inicio"]
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        shot("pocket-inicio")
+        home.tap()
+        let wall = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dirigir")).firstMatch
+        XCTAssertTrue(wall.waitForExistence(timeout: 10))
+        wall.tap()
+        XCTAssertTrue(app.buttons["Añadir"].waitForExistence(timeout: 10))
+        app.buttons["Añadir"].tap()
+        app.buttons["Una Pocket"].tap()
+        let hand = app.staticTexts["Escribirlo a mano"]
+        XCTAssertTrue(hand.waitForExistence(timeout: 10))
+        shot("wifi-1")
+        hand.tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("wifi-2")
+        XCTAssertTrue(app.buttons["Usar este wifi"].exists)
+    }
+
     @MainActor func testMenu() { XCTAssertEqual(run(), []) }
 }
