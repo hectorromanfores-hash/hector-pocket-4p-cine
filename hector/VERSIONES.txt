@@ -12,6 +12,12 @@ QUE ES CADA ARCHIVO
 El numero de version sale en la pantalla de inicio de la app.
 
 ------------------------------------------------------------
+VERSION 1.4.1 (25 dic 2026)
+  - Arreglado: en el iPad no se podia entrar en "Dirigir" ni en "Solo la Pocket".
+  - El iPad empieza siempre en el menu. El iPhone que solo graba sigue abriendo
+    directo en la camara.
+  - Android no cambia: sigue siendo la 1.4.
+
 VERSION 1.4   (24 dic 2026)
   CONECTAR
   - Eliges el wifi de una lista, sin escribir el nombre.

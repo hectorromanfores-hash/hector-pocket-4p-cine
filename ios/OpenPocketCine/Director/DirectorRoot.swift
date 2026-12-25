@@ -32,14 +32,6 @@
         @ObservedObject private var stage = DirectorStage.shared
 
         var body: some View {
-            #if DEBUG
-                if ProcessInfo.processInfo.environment["HRF_OLD_MENU"] != nil { OldDirectorRoot() } else { current }
-            #else
-                current
-            #endif
-        }
-
-        @ViewBuilder private var current: some View {
             switch stage.screen {
             case .camera: PhoneCameraScreen { stage.go(.menu) }
             case .pocket: AppRoot(makeModel: { PocketApp.model })
@@ -50,27 +42,7 @@
         }
     }
 
-    #if DEBUG
-    struct OldDirectorRoot: View {
-        @AppStorage("hrf.old-role") private var saved = ""
-        @State private var directing = false
-        @State private var wall = false
-        var body: some View {
-            if saved == DeviceRole.phoneCamera.rawValue {
-                PhoneCameraScreen { saved = "" }
-            } else if directing {
-                AppRoot(makeModel: { PocketApp.model })
-            } else if wall {
-                WallScreen { wall = false }
-            } else {
-                RoleChooser(old: true, direct: { directing = true }, watch: { wall = true }, film: { saved = DeviceRole.phoneCamera.rawValue })
-            }
-        }
-    }
-    #endif
-
     private struct RoleChooser: View {
-        var old = false
         var direct: () -> Void
         var watch: () -> Void
         var film: () -> Void
@@ -80,15 +52,9 @@
         private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
         var body: some View {
-            Group {
-                if old {
-                    ScrollView { menu }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center)
-                } else {
-                    // Centered by its own height, not by the scroll: what is seen is where it is touched.
-                    GeometryReader { box in
-                        ScrollView { menu.frame(minHeight: box.size.height) }.scrollBounceBehavior(.basedOnSize)
-                    }
-                }
+            // Centered by its own height, not by the scroll: what is seen is where it is touched.
+            GeometryReader { box in
+                ScrollView { menu.frame(minHeight: box.size.height) }.scrollBounceBehavior(.basedOnSize)
             }
             .background(Color.black.ignoresSafeArea())
             .foregroundStyle(.white)
@@ -102,7 +68,7 @@
                 choice("Dirigir", "Dirigir la Pocket, el dron y los móviles a la vez", "square.grid.2x2.fill", watch)
                 choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
                 choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
-                BrandMark().padding(.top, 10).allowsHitTesting(old)
+                BrandMark().padding(.top, 10).allowsHitTesting(false)
                 Text("Versión \(Self.version)").font(.footnote).foregroundStyle(.secondary)
                 AppNews(version: Self.version)
             }
