@@ -275,6 +275,7 @@ export class Cloud {
       case 'stop': { const x = this.puts.get(m.id); if (x?.line === l) { await x.put.stop(); this.puts.delete(m.id); this.stir(); } return; }
       case 'get': {
         let light = null; if (m.light) { const c = eye?.at(p); if (!c || !this.finder.allowed(c, tops) || c.ligero !== 1) throw new Fail('La copia ligera aún no está.'); light = eye.lite(c.id); }
+        if (m.big) { const c = eye?.at(p); if (!c || !this.finder.allowed(c, tops) || c.mini !== 1) throw new Fail('La copia ligera aún no está.'); light = eye.large(c.id); }
         return this.give(l, base, p, light, Number(m.at) || 0, Number(m.len) || 0);
       }
       case 'quit': { const g = l.state.gets?.get(m.id); if (g) { g.off = true; g.wake?.(); } return; }

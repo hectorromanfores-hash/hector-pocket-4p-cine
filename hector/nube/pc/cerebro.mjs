@@ -31,7 +31,7 @@ export class Brain {
 
   /** Everything it needs, one after another; what is already here is not fetched again. */
   async prepare() {
-    if (process.env.NUBE_TOOLS) { const t = JSON.parse(process.env.NUBE_TOOLS); this.tools = t; this.voice = t.voice; this.mouth = t.mouth; return; }
+    if (process.env.NUBE_TOOLS) { const t = JSON.parse(process.env.NUBE_TOOLS); Object.assign(this.tools, t); this.voice = t.voice; this.mouth = t.mouth; return; }
     await fsp.mkdir(this.dir, { recursive: true });
     for (let round = 0; ; round++) {
       try {

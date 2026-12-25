@@ -265,8 +265,8 @@ function add() {
 // ---- seeing and taking
 const pic = n => /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(n), vid = n => /\.(mp4|mov|m4v|webm)$/i.test(n);
 const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', srt: 'text/plain' };
-function fetchFile(i, path, progress, sink) {
-  return new Promise((yes, no) => { const way = line.best(); let stop = () => {}; const p = line.ask({ op: 'get', path }, way); progress.cancel = () => stop();
+function fetchFile(i, path, progress, sink, more) {
+  return new Promise((yes, no) => { const way = line.best(); let stop = () => {}; const p = line.ask({ op: 'get', path, ...more }, way); progress.cancel = () => stop();
     // Pieces can come right behind the answer: they wait for it.
     p.then(r => {
       const parts = []; let got = 0, told = 0, chain = Promise.resolve(), t = setTimeout(late, 40000); function late() { end({ cut: true }); }
@@ -298,7 +298,7 @@ async function show(i) {
       if (k === 'video') stop(); const b = await whole(); if (over) return; if (k === 'video') body.replaceChildren(el('p', {}, 'Listo para guardar.')); await give(b); } catch (e) { if (e.name !== 'AbortError') fail(e); }
   } }, `Guardar ${k === 'video' ? 'original ' : ''}en este ${here}${k === 'video' ? ` (${size(i.s)})` : ''}`);
   if (k !== 'video') { try { let first = null; if (k === 'doc' && me.finds) { try { first = await line.ask({ op: 'mini', path, big: true }); } catch (e) { /* none */ } if (over) return; }
-    if (k === 'foto' && me.finds && i.s > 4e5) { let q = null; try { q = await line.ask({ op: 'mini', path, big: true }); } catch (e) { /* the whole one, then */ } if (over) return;
+    if (k === 'foto' && me.finds && i.s > 4e5) { let q = null; try { const b = await fetchFile({ n: 'x.jpg' }, path, tick, null, { big: true }); q = { b: await new Promise(y => { const r = new FileReader(); r.onload = () => y(String(r.result).split(',')[1]); r.readAsDataURL(b); }) }; } catch (e) { /* the whole one, then */ } if (over) return;
       if (q && q.b) { body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); const real = el('button', { class: 'chip', onclick: async () => { real.disabled = true; try { const b = await whole(); if (over) return; url = URL.createObjectURL(b); body.replaceChildren(el('img', { src: url, alt: i.n, onerror: () => { body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); note('Este aparato no puede enseñar la original, pero sí guardarla.'); } })); real.remove(); } catch (e) { fail(e); } } }, `Ver original (${size(i.s)})`); foot.append(real, el('button', { class: 'big', onclick: async () => { try { const b = await whole(); if (over) return; body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); await give(b); } catch (e) { if (e.name !== 'AbortError') fail(e); } } }, 'Guardar en este ' + here)); return; } }
     const b = await whole(); if (over) return; url = URL.createObjectURL(b); const top = !first ? null : first.b ? el('img', { class: 'first', src: 'data:image/jpeg;base64,' + first.b, alt: 'Primera página' }) : first.t ? lines(first.t) : null; body.replaceChildren(...(top ? [top] : []), k === 'foto' ? el('img', { src: url, alt: i.n, onerror: async () => { let r = null; try { r = await line.ask({ op: 'mini', path }); } catch (e) { /* no small one */ } if (!over) body.replaceChildren(...(r && r.b ? [el('img', { src: 'data:image/jpeg;base64,' + r.b, alt: i.n })] : []), el('p', { class: 'soft' }, 'Este aparato no puede enseñarla entera, pero sí guardarla.')); } }) : /\.pdf$/i.test(i.n) && !apple && !android ? el('p', {}, el('a', { href: url, target: '_blank', class: 'big' }, 'Abrir el PDF')) : el('p', {}, top ? 'Para verlo entero, ábrelo.' : 'Listo. Guárdalo o ábrelo con otra app.')); foot.append(el('button', { class: 'big', onclick: () => give(b) }, `${k === 'doc' && (apple || android) ? 'Abrir o guardar' : 'Guardar en este ' + here}`)); } catch (e) { fail(e); } return; }
   let v = { light: 0 }; if (me.finds) try { v = await line.ask({ op: 'ver', path }); } catch (e) { return fail(e); } if (over) return;
@@ -476,6 +476,7 @@ async function goOn() {
   const total = jobs.reduce((n, j) => n + (j.state === 'wait' ? j.f.size - j.got : 0), 0);
   if (total > 2.5e8 && !jobs.asked) { jobs.asked = true; bars.note = 'Buscando el camino más rápido…'; bars(); try { const t = await speeds(1500); way1 = t.puente > 1.4 * Math.max(t.uno, t.varios) && Math.max(...jobs.map(j => j.f.size)) < 4e9 ? 'ws' : ''; const secs = total / Math.max(t.uno, t.varios, way1 ? t.puente : 0, 1); bars.note = ''; if (secs > 1500 && !await slow(total, secs, t.casa)) { paused = true; running = sending = false; awake(false); return bars(); } } catch (e) { bars.note = ''; } }
   else if (total > 2e7) await line.widen();
+  sentTo = [];
   const one = async () => { for (;;) {
     const j = jobs.filter(x => x.state === 'wait').sort((x, y) => x.f.size - y.f.size)[0]; if (!j || state === 'out') return;
     if (state !== 'in' || !line.ready) { await rest(1000); bars(); continue; }
