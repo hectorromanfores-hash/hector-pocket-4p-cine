@@ -25,6 +25,12 @@ export const far = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) n +
 const OWN = { Peniscola: 'Peñíscola', Benicarlo: 'Benicarló', Vinaros: 'Vinaròs', 'Castello de la Plana': 'Castellón de la Plana', 'Alcala de Xivert': 'Alcalà de Xivert', Oropesa: 'Oropesa', Malaga: 'Málaga', Cadiz: 'Cádiz', Cordoba: 'Córdoba', Leon: 'León', Avila: 'Ávila', Caceres: 'Cáceres', Jaen: 'Jaén', Logrono: 'Logroño', 'A Coruna': 'A Coruña', Sevilla: 'Sevilla', Gijon: 'Gijón' };
 const REGION = { Catalonia: 'Cataluña Catalunya', Andalusia: 'Andalucía', Aragon: 'Aragón', Valencia: 'Comunidad Valenciana', 'Balearic Islands': 'Islas Baleares', 'Canary Islands': 'Islas Canarias', 'Basque Country': 'País Vasco Euskadi', Navarre: 'Navarra', 'Castille and Leon': 'Castilla y León', 'Castille-La Mancha': 'Castilla-La Mancha' };
 let towns = null;
+const COMMON = new Set('reyes santa fiesta playa puerto castillo valle campo carrera comida navidad boda bodas feria parque escuela danza baile funcion verano invierno familia amigos abril mayo junio monte sierra villa noche pascua carnaval olla barco cumpleanos viaje mesas casas fuentes torre torres roma'.split(' '));
+const flat = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** A Spanish town named in the name of a folder. */
+export function town(name) {
+  place(40, 0); const w = (name.match(/[\p{L}'-]+/gu) || []), full = ' ' + flat(name) + ' '; let best = null; for (let i = 0; i < towns.t.length; i++) { const l = towns.t[i]; if (!l.trimEnd().endsWith(',ES')) continue; const n = l.split(',')[2], f = flat(n); if (f.length < 5 || COMMON.has(f) || !full.includes(' ' + f + ' ') || (best && best.f.length >= f.length)) continue; if (!w.some(x => flat(x) === f.split(' ')[0] && /^\p{Lu}/u.test(x))) continue; best = { f, name: OWN[n] || n, lat: towns.la[i], lon: towns.lo[i] }; } return best;
+}
 /** The nearest town, and the words by which that place is known. */
 export function place(lat, lon, file = path.join(here, 'sitios.csv')) {
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || (Math.abs(lat) < 0.01 && Math.abs(lon) < 0.01)) return '';

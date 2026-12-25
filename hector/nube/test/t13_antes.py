@@ -1,5 +1,5 @@
 T='/tmp/fx/face_recognition-1.4.2/tests/test_images/'
-def gps(la,lo): f=lambda v:((int(v),1),(int(v%1*60),1),(int(v*3600%60*100),100)); return {1:b'N',2:f(la),3:b'E',4:f(lo)}
+def gps(la,lo): f=lambda v:((int(v),1),(int(v%1*60),1),(int(v*3600%60*100),100)); return {1:b'N',2:f(la),3:b'E' if lo>=0 else b'W',4:f(abs(lo))}
 def real(src,p,when,la=None,lo=None,add=None):
     im=Image.open(src).convert('RGB'); im.thumbnail((1400,1400))
     if add: b=Image.open(add).convert('RGB'); b=b.resize((int(b.width*im.height/b.height),im.height)); z=Image.new('RGB',(im.width+b.width,im.height)); z.paste(im,(0,0)); z.paste(b,(im.width,0)); im=z

@@ -9,6 +9,7 @@ import { Disk, Fail, clean } from './disco.mjs';
 import { Eye, kindOf } from './ojo.mjs';
 import { Finder, whither } from './busca.mjs';
 import { Faces, far, place } from './gente.mjs';
+import { Days } from './dias.mjs';
 
 const scrypt = promisify(crypto.scrypt);
 const code = n => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % 32]).join(''); };
@@ -16,7 +17,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.3';
+export const VERSION = '1.4';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -37,7 +38,7 @@ export class Cloud {
   }
   async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
   save() { return this.saving = (this.saving || Promise.resolve()).then(async () => { const t = this.file + '.nuevo'; await fsp.writeFile(t, JSON.stringify(this.data, null, 1), { mode: 0o600 }); await fsp.rename(t, this.file); }); }
-  async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy, faces: this.faces ||= new Faces(), people: () => this.known() }); this.finder = new Finder(this.eye, this.brain, () => this.data.users); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
+  async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy, faces: this.faces ||= new Faces(), people: () => this.known() }); this.days ||= new Days(this, SHARED); this.eye.onseen = c => this.days.seen(c).catch(e => console.error('día', e.message)); this.finder = new Finder(this.eye, this.brain, () => this.data.users); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
   say(t) { this.log.unshift({ at: Date.now(), t }); this.log.length = Math.min(this.log.length, 200); this.changed?.(); }
   get link() { return `${PAGE}#${this.data.room}.${mark(this.hub.pub)}`; }
   user(id) { return this.data.users.find(u => u.id === id); }
@@ -138,7 +139,7 @@ export class Cloud {
     let r; try { r = await this.eye.faces.mark(await this.eye.points(['-f', 'mjpeg', '-i', '-', '-vf', 'scale=800:800:force_original_aspect_ratio=decrease:force_divisible_by=2'], b)); } catch (e) { console.error('cara', e.message); throw new Fail('No he podido mirar la foto. Prueba otra vez.'); }
     if (!r.mark) throw new Fail(r.faces > 1 ? 'Sale más de una persona. Ponte tú solo.' : 'No te veo bien la cara. Acércate y busca más luz.');
     const s = l.state.marks ||= []; if (s.length && Math.min(...s.map(x => far(x, r.mark))) > 0.55) { l.state.marks = null; throw new Fail('No parece la misma persona. Empezamos otra vez.'); }
-    s.push(r.mark); if (s.length < 3) return { left: 3 - s.length }; l.state.marks = null; u.marks = s; await this.save(); this.eye.again(); this.say(`${u.name} ha pedido que se le reconozca en las fotos`); return { left: 0, ...this.me(u) };
+    s.push(r.mark); if (s.length === 3 && [0, 1, 2].some(i => [0, 1, 2].every(j => i === j || far(s[i], s[j]) > 0.5))) { l.state.marks = null; return { left: 0, poor: true }; } if (s.length < 3) return { left: 3 - s.length }; l.state.marks = null; u.marks = s; await this.save(); this.eye.again(); this.say(`${u.name} ha pedido que se le reconozca en las fotos`); return { left: 0, ...this.me(u) };
   }
   async kick(id) { const u = this.user(id); if (!u) return; await this.unmark(u); this.data.users = this.data.users.filter(x => x !== u); for (const x of this.data.users) if (x.calls) for (const k of Object.keys(x.calls)) if (x.calls[k] === id) delete x.calls[k]; for (const [k, p] of this.pending) if (p.user === id) this.pending.delete(k); await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) { l.send(json({ op: 'out', why: 'Ya no tienes acceso.' })); this.left(l); l.state = {}; } this.say(`${u.name} ya no puede entrar. Sus archivos siguen aquí.`); }
   async role(id, role) { const u = this.user(id); if (u && ['acceso', 'equipo', 'dueño'].includes(role)) { u.role = role; await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) l.send(json({ op: 'me', ...this.me(u) })); this.changed?.(); } }
@@ -185,11 +186,11 @@ export class Cloud {
     if (team && first && first !== u.folder && first !== SHARED) throw new Fail('Esa carpeta no existe.');
     if (team && !first && m.op !== 'ls' && ['mkdir', 'put', 'ren', 'get'].includes(m.op)) throw new Fail('Entra antes en tu carpeta o en Compartida.');
     const tops = team ? [u.folder, SHARED] : null, eye = this.eye;
-    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida', 'voz', 'cara', 'sincara', 'donde', 'propon'].includes(m.op)) {
+    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida', 'voz', 'cara', 'sincara', 'donde', 'propon', 'plan', 'avisos', 'lleva'].includes(m.op)) {
       if (!eye) throw new Fail('Falta actualizar HRF Nube en el PC.');
       const one = () => { const c = eye.at(p); if (!c || !this.finder.allowed(c, tops)) throw new Fail('Ese archivo ya no está.'); return c; };
       if (m.op === 'todo') {
-        const w = Finder.mine(tops), k = ['foto', 'video', 'doc'].includes(m.kind) ? m.kind : 'foto', at = Number(m.before) || 9e15, id = Number(m.id) || 0;
+        const w = p ? Finder.mine([p]) : Finder.mine(tops), k = ['foto', 'video', 'doc'].includes(m.kind) ? m.kind : 'foto', at = Number(m.before) || 9e15, id = Number(m.id) || 0;
         const l = eye.db.prepare(`select * from cosas where tipo=? and ${w.sql} and (hecha<? or (hecha=? and id<?)) order by hecha desc, id desc limit 121`).all(k, ...w.args, at, at, id), n = eye.db.prepare(`select count(*) n from cosas where tipo=? and ${w.sql}`).get(k, ...w.args).n;
         return { list: this.finder.cards(l.slice(0, 120), u.id), more: l.length > 120 ? { before: l[119].hecha, id: l[119].id } : null, total: n };
       }
@@ -205,15 +206,13 @@ export class Cloud {
         let t = text(m.text, 300); if (m.id) { const v = l.state.voice; l.state.voice = null; if (!v || v.id !== m.id || v.got !== v.b.length) throw new Fail('No te he oído bien. Prueba otra vez.'); try { t = await this.brain.hear(v.b); } catch (e) { console.error('oír', e.message); throw new Fail('No te he oído bien. Prueba otra vez.'); } }
         if (m.just) return { heard: t }; return { heard: t, ...(whither(t, await this.folders(tops), u.folder) || { path: '', make: '' }) };
       }
+      if (m.op === 'plan') return this.days.plan(u, tops, (Array.isArray(m.rows) ? m.rows : []).slice(0, 5000));
+      if (m.op === 'avisos') return { list: this.days.hints(u) };
+      if (m.op === 'lleva') return { n: await this.days.share(u, String(m.id), (Array.isArray(m.kinds) ? m.kinds : []).filter(k => k === 'foto' || k === 'video')) };
       if (m.op === 'propon') {
-        // Where things of that same day (and place) already are; if nowhere, a name for a new folder.
-        const at = Number(m.when), la = Number(m.lat), lo = Number(m.lon), here = m.lat != null && Number.isFinite(la) && Number.isFinite(lo) ? place(la, lo).split(', ')[0] : ''; if (!(at > 9e11 && at < Date.now() + 864e5)) return {};
-        const d = new Date(at), from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), w = Finder.mine(tops), n = new Map(), own = new RegExp('^(' + this.data.users.map(x => x.folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(/(iPhone|iPad|Dron|Osmo|Android|Fotos|Otros))?$');
-        for (const c of eye.db.prepare(`select ruta, sitio from cosas where hecha>=? and hecha<? and ${w.sql}`).all(from, from + 864e5, ...w.args)) { const f = c.ruta.split('/').slice(0, -1).join('/'); if (!f || f === SHARED || own.test(f) || (here && c.sitio && !c.sitio.startsWith(here))) continue; n.set(f, (n.get(f) || 0) + 1); }
-        const best = [...n].sort((a, b) => b[1] - a[1])[0]; if (best) return { path: best[0], n: best[1] };
-        return { path: u.folder, make: `${here ? here.split(' Castell')[0] + ', ' : ''}${d.getDate()} de ${d.toLocaleDateString('es', { month: 'long' })} de ${d.getFullYear()}` };
+        const at = Number(m.when); if (!(at > 9e11)) return {}; const g = this.days.plan(u, tops, [{ k: 'foto', w: at, la: m.lat, lo: m.lon }]).groups[0]; return g ? { path: g.path, make: g.make, n: g.n || 0 } : {};
       }
-      const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.finder.ask(k, tops, t, u.id, u.calls || {}, async (w, id) => { (u.calls ||= {})[w] = id; await this.save(); }); } finally { this.talking.delete(k); } };
+      const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.days.talk(k, u, t) || await this.finder.ask(k, tops, t, u.id, u.calls || {}, async (w, id) => { (u.calls ||= {})[w] = id; await this.save(); }); } finally { this.talking.delete(k); } };
       if (m.op === 'dicho') { const v = l.state.voice; l.state.voice = null; if (!v || v.id !== m.id || v.got !== v.b.length) throw new Fail('No te he oído bien. Prueba otra vez.'); let t = ''; try { t = await this.brain.hear(v.b); } catch (e) { console.error('oír', e.message); throw new Fail('No te he oído bien. Prueba otra vez.'); } return { heard: t, ...(await turn(t)) }; }
       return turn(m.text);
     }
@@ -228,7 +227,7 @@ export class Cloud {
       // One that fails does not stop the others: what was done and what was not is said at the end.
       const each = async (a, f) => { let n = 0, no = ''; for (const x of a) try { await f(x); n++; } catch (e) { if (!(e instanceof Fail)) console.error(m.op, e.message); no ||= e instanceof Fail ? e.message : 'El PC tiene abierto alguno de esos archivos. Ciérralo y prueba otra vez.'; } return { n, bad: no }; };
       let out = {}; setTimeout(() => eye?.poke(), 1500);
-      if (m.op === 'move') { out = await each(list, x => this.disk.move(x, p)); if (out.n) this.say(`${u.name} ha movido ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'} a «${p || 'Nube'}»`); }
+      if (m.op === 'move') { out = await each(list, async x => { const n = await this.disk.move(x, p); await this.days?.moved(x, (p ? p + '/' : '') + n); }); if (out.n) this.say(`${u.name} ha movido ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'} a «${p || 'Nube'}»`); }
       if (m.op === 'del') { out = await each(list, x => this.disk.bin(x)); if (out.n) this.say(`${u.name} ha mandado a la papelera ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'}`); }
       if (m.op === 'back') { out = await each(ids, x => this.disk.back(x)); if (out.n) this.say(`${u.name} ha recuperado ${out.n === 1 ? '1 cosa' : out.n + ' cosas'} de la papelera`); }
       if (m.op === 'purge') { out = await each(ids, x => this.disk.purge(x)); if (out.n) this.say(`${u.name} ha borrado del todo ${out.n === 1 ? '1 cosa' : out.n + ' cosas'}`); }
@@ -240,7 +239,7 @@ export class Cloud {
       case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
       case 'ren': {
         if (this.fixed(p)) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
-        const name = await this.disk.rename(base, p, m.name); eye?.poke(); return { name };
+        const name = await this.disk.rename(base, p, m.name); await this.days?.moved(p, p.split('/').slice(0, -1).concat(name).join('/')); eye?.poke(); return { name };
       }
       case 'put': {
         if (!l.straight && m.size > BY_BRIDGE) throw new Fail('Es muy grande para esta conexión. Prueba desde un wifi de casa: allí va directo.');

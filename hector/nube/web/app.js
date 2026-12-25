@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.3';
+const MINE = '1.4';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -83,7 +83,7 @@ async function renew(v) {
 }
 function arrived(r) {
   if (r.pass) pass = r.pass;
-  if (r.in) { const back = state === 'in' && seen; me = { ...me, ...r }; asked = r.asks || asked; state = 'in'; line.direct(); status(); goOn(); if (!back || seen === 'files') open(back ? cur : ''); else if (seen === 'people') people(); return; }
+  if (r.in) { const back = state === 'in' && seen; me = { ...me, ...r }; asked = r.asks || asked; state = 'in'; line.direct(); status(); goOn(); if (!back) setTimeout(askHints, 800); if (!back || seen === 'files') open(back ? cur : ''); else if (seen === 'people') people(); return; }
   talk = []; minis.clear(); state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r); if (r.again) return form(false);
   mem.set('token', null); me = null; pass = undefined; form(!!link.code && !mem.get('name'));
 }
@@ -93,23 +93,33 @@ function status() { const s = $('#way'); s.textContent = !line || !line.ready ? 
 const join = (a, b) => a ? a + '/' + b : b;
 let show_ = '', many = 240, all = null;      // '' everything · foto · video · doc
 const KINDS = [['', 'Todo'], ['foto', 'Fotos'], ['video', 'Vídeos'], ['doc', 'Documentos']], kind = i => i.k || (pic(i.n) ? 'foto' : vid(i.n) ? 'video' : /\.(pdf|docx?|odt|rtf|txt|xlsx?|pptx?|csv)$/i.test(i.n) ? 'doc' : 'otro');
-async function open(path) { if (path !== cur) { pick = null; show_ = ''; } many = 240; cur = path; all = null; seen = 'files'; files(true); if (!path && show_) return whole(); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path || all) return; items = r.list.map(i => ({ ...i, p: join(path, i.n) })); files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
-/** From the first page, the same buttons bring everything that this person has, wherever it is. */
+// Where one was before, with its place on the page.
+let trail = []; const leaveMark = () => { const l = trail.at(-1); if (!l || l.p !== cur || l.k !== show_) trail.push({ p: cur, k: show_, y: scrollY }); if (trail.length > 60) trail.shift(); };
+async function goBack() { const t = trail.pop() || { p: cur.split('/').slice(0, -1).join('/'), k: '', y: 0 }; pick = null; cur = t.p; show_ = t.k; await open(t.p); if (cur === t.p && show_ === t.k) scrollTo(0, t.y); }
+async function open(path) { if (path !== cur) { leaveMark(); pick = null; show_ = ''; } many = 240; cur = path; all = null; seen = 'files'; files(true); if (show_ && me.finds) return whole(); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path || all) return; items = r.list.map(i => ({ ...i, p: join(path, i.n) })); files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
+/** The same buttons bring everything of a kind that there is here and in the folders inside; from the first page, in the
+    person's own folder: what is everybody's is seen from inside the shared one. */
 async function whole(more) {
-  const k = show_; if (!more) { all = { total: 0, more: null }; files(true); } try { const r = await line.ask({ op: 'todo', kind: k, ...(more || {}) }); if (show_ !== k || cur) return; items = more ? items.concat(r.list) : r.list; all = { total: r.total, more: r.more }; many = 1e9; files(); } catch (e) { if (e.no) note(why(e), true); }
+  const k = show_, at = cur; if (!more) { all = { total: 0, more: null }; files(true); } try { const r = await line.ask({ op: 'todo', kind: k, path: at || me.home, ...(more || {}) }); if (show_ !== k || cur !== at) return; items = more ? items.concat(r.list) : r.list; all = { total: r.total, more: r.more }; many = 1e9; files(); } catch (e) { if (e.no) note(why(e), true); }
 }
-const filter = k => { show_ = k; pick = null; many = 240; if (!cur) { if (k) return whole(); return open(''); } files(); };
+const filter = k => { if (k !== show_) leaveMark(); show_ = k; pick = null; many = 240; if (k && me.finds) return whole(); if (!cur || all) return open(cur); files(); };
 const dayOf = t => { const d = new Date(t), n = new Date(), z = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), g = Math.round((z(n) - z(d)) / 864e5); return !t ? 'Sin fecha' : g === 0 ? 'Hoy' : g === 1 ? 'Ayer' : d.toLocaleDateString('es', { day: 'numeric', month: 'long', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) }); };
 const clock = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+let hints = []; const shush = new Set();      // answered already while sending: not asked again
+/** What this person has in their own folder that is of a day of everybody's. */
+async function askHints() { if (!me || !me.finds) return; try { hints = (await line.ask({ op: 'avisos' })).list || []; for (const h of hints) if (shush.has(h.id)) await line.ask({ op: 'lleva', id: h.id, kinds: [] }); hints = hints.filter(h => !shush.has(h.id)); } catch (e) { return; } if (seen === 'files' && !pick) files(); }
+const count = (f, v, d) => [f && (f === 1 ? '1 foto' : f + ' fotos'), v && (v === 1 ? '1 vídeo' : v + ' vídeos'), d && (d === 1 ? '1 documento' : d + ' documentos')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1');
+const hintCard = h => { const go = async (kinds, e) => { e.target.disabled = true; try { const r = await line.ask({ op: 'lleva', id: h.id, kinds }, undefined, 120000); if (r.n) note(`Hecho: ${r.n === 1 ? '1 cosa está' : r.n + ' cosas están'} con las de todos.`); } catch (x) { note(why(x), true); } hints = hints.filter(x => x !== h); open(cur); askHints(); }, b = (t, k, c = '') => el('button', { class: 'chip ' + c, onclick: e => go(k, e) }, t);
+  return el('section', { class: 'card hint' }, el('p', {}, 'Tienes ', el('b', {}, count(h.foto, h.video)), ` del ${h.day}. Hay una carpeta de todos: `, el('b', {}, h.name), '.'), el('p', {}, `${h.others ? `${h.others} ya ${/ y /.test(h.others) ? 'han' : 'ha'} puesto lo suyo. ` : ''}¿Pones lo tuyo con lo de todos?`), el('div', { class: 'chips' }, h.foto && h.video ? b('Fotos y vídeos', ['foto', 'video'], 'yes') : b('Sí', ['foto', 'video'], 'yes'), h.foto && h.video ? b('Solo vídeos', ['video']) : null, h.foto && h.video ? b('Solo fotos', ['foto']) : null, b('No, es solo mío', []))); };
 function files(loading) {
   if (seen !== 'files' || !me || (sweep && sweep.on)) return; if (loading) items = [];
   const parts = cur.split('/').filter(Boolean), boss = me.boss, top = !cur;
-  const crumbs = el('nav', {}, el('button', { onclick: () => { show_ = ''; open(''); } }, 'Nube'), ...parts.flatMap((p, i) => [el('span', {}, '›'), el('button', { onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
+  const crumbs = el('nav', {}, el('button', { onclick: () => { if (cur || show_) leaveMark(); show_ = ''; if (!cur) open(''); else { cur = ''; open(''); } } }, 'Nube'), ...parts.flatMap((p, i) => [el('span', {}, '›'), el('button', { onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
   const list = show_ && !all ? items.filter(i => !i.d && kind(i) === show_) : items, dirs = list.filter(i => i.d), rest = list.filter(i => !i.d); if (!all) rest.sort((a, b) => (b.t || 0) - (a.t || 0));
   const on = i => pick && pick.has(i.p), tap = i => () => pick ? !mayDrop(i) ? note(i.d ? 'Las carpetas de todos solo las borra el dueño.' : 'Eso lo subió otra persona: solo lo puede borrar el dueño.', true) : (on(i) ? pick.delete(i.p) : pick.add(i.p), files()) : i.d ? open(i.p) : show(i), mark = i => pick && el('em', {}, on(i) ? '✓' : ''), press = i => (pick ? String(!!on(i)) : null);
   const row = i => el('button', { 'data-p': i.p, class: 'item' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), onclick: tap(i) }, mark(i), el('i', { class: i.d ? 'dir' : { foto: 'img', video: 'vid' }[kind(i)] || 'doc' }), el('span', {}, el('b', {}, i.n), el('small', {}, i.d ? (top ? (i.n === me.home ? 'Tu carpeta' : i.n === 'Compartida' ? 'De todos' : '') : '') : size(i.s) + (all ? ' · ' + i.p.split('/').slice(0, -1).join(' › ') : ''))));
   const tile = i => el('button', { 'data-p': i.p, class: 'tile' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), 'aria-label': i.n, onclick: tap(i) }, mini(i), mark(i), kind(i) === 'video' && el('small', {}, i.l ? clock(i.l) : '▶'));
-  const paper = i => el('button', { 'data-p': i.p, class: 'paper' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), onclick: tap(i) }, mark(i), el('span', { class: 'pg' }, mini(i)), el('b', {}, i.n), el('small', {}, size(i.s)));
+  const paper = i => el('button', { 'data-p': i.p, class: 'paper' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), onclick: tap(i) }, mark(i), el('span', { class: 'pg' }, mini(i)), el('b', {}, i.n), el('small', {}, all ? i.p.split('/').slice(cur ? cur.split('/').length : 0, -1).join(' › ') || size(i.s) : size(i.s)));
   const groups = []; for (const i of rest.slice(0, many)) { const d = dayOf(i.t); if (!groups.length || groups.at(-1).d !== d) groups.push({ d, l: [] }); groups.at(-1).l.push(i); }
   const media = i => me.finds && /foto|video/.test(kind(i)), body = groups.flatMap(g => { const m = g.l.filter(media), p = g.l.filter(i => me.finds && kind(i) === 'doc'), o = g.l.filter(i => !media(i) && !p.includes(i)); return [el('h3', {}, g.d), m.length ? el('div', { class: 'grid' }, ...m.map(tile)) : null, p.length ? el('div', { class: 'docs' }, ...p.map(paper)) : null, o.length ? el('div', { class: 'list' }, ...o.map(row)) : null]; }).filter(Boolean);
   document.body.classList.toggle('picking', !!pick);
@@ -117,16 +127,17 @@ function files(loading) {
   page(
     ...asked.map(a => el('div', { class: 'ask' }, el('span', {}, el('b', {}, a.name), ' quiere entrar desde ' + a.device), el('button', { class: 'yes', onclick: () => say(a, true) }, 'Aceptar'), el('button', { onclick: () => say(a, false) }, 'No'))),
     me.low > 0 && !cur && el('div', { class: 'ask' }, el('span', {}, `Queda poco sitio en el disco: ${size(me.low)}.`), el('button', { class: 'yes', onclick: people }, 'Ver')),
+    ...(cur && cur.split('/')[0] !== me.home ? [] : pick ? [] : hints.map(hintCard)),
     canFace && me.face === false && !mem.get('noface') && el('div', { class: 'ask blue' }, el('span', {}, '¿Entrar con ', el('b', {}, FACE), ' la próxima vez?'), el('button', { class: 'yes', onclick: faceOn }, 'Sí'), el('button', { onclick: () => { mem.set('noface', '1'); files(); } }, 'No')),
     el('header', { class: 'bar' }, crumbs, me.role === 'dueño' && el('button', { class: 'chip', onclick: people }, 'Personas')),
     me.finds && !pick && el('button', { class: 'find', onclick: finder }, el('i', { class: 'mic' }), 'Buscar hablando o escribiendo'),
     pick && !boss ? el('div', { class: 'three', style: 'grid-template-columns:1fr' }, el('button', { class: 'big red', disabled: !pick.size, onclick: () => del([...pick]) }, 'Borrar')) : pick ? el('div', { class: 'three' }, el('button', { class: 'big', disabled: !pick.size, onclick: () => mover([...pick]) }, 'Mover'), el('button', { class: 'big red', disabled: !pick.size, onclick: () => del([...pick]) }, 'Borrar'), el('button', { class: 'big dim', disabled: pick.size !== 1, onclick: () => rename1([...pick][0]) }, 'Nombre')) : el('div', { class: 'two' }, big(cur ? 'Guardar aquí' : 'Guardar en mi carpeta', () => $('#pick').click()), big('Nueva carpeta', () => cur || me.role !== 'equipo' ? fresh() : note('Entra antes en tu carpeta o en Compartida.'), 'dim')),
     el('div', { class: 'tabs', role: 'group', 'aria-label': 'Qué ver' }, ...KINDS.map(([k, t]) => el('button', { 'aria-pressed': String(show_ === k), disabled: !!(!cur && k && !me.finds), onclick: () => filter(k) }, t))),
-    list.some(mayDrop) ? el('div', { class: 'bar' }, el('span', { class: 'soft' }, pick ? (pick.size === 1 ? '1 elegido' : pick.size + ' elegidos') : all ? `${all.total} en todas tus carpetas` : ''), el('span', {}, pick && el('button', { class: 'chip', onclick: () => { const l = list.filter(mayDrop); pick = pick.size === l.length ? new Set() : new Set(l.map(i => i.p)); files(); } }, 'Todo'), ' ', el('button', { class: 'chip', onclick: () => { pick = pick ? null : new Set(); files(); } }, pick ? 'Hecho' : 'Elegir'))) : all ? el('p', { class: 'soft' }, `${all.total} en todas tus carpetas`) : null,
+    list.some(mayDrop) || (cur || show_) ? el('div', { class: 'bar' }, !pick && (cur || show_) ? el('button', { class: 'chip back', onclick: goBack }, '‹ Atrás') : '', el('span', { class: 'soft' }, pick ? (pick.size === 1 ? '1 elegido' : pick.size + ' elegidos') : all ? `${all.total} ${cur ? 'aquí y en las carpetas de dentro' : 'en tu carpeta'}` : ''), el('span', {}, pick && el('button', { class: 'chip', onclick: () => { const l = list.filter(mayDrop); pick = pick.size === l.length ? new Set() : new Set(l.map(i => i.p)); files(); } }, 'Todo'), ' ', !list.some(mayDrop) ? null : el('button', { class: 'chip', onclick: () => { pick = pick ? null : new Set(); files(); } }, pick ? 'Hecho' : 'Elegir'))) : all ? el('p', { class: 'soft' }, `${all.total} ${cur ? 'aquí y en las carpetas de dentro' : 'en tu carpeta'}`) : null,
     !pick && cur && cur !== me.home && cur !== 'Compartida' && el('button', { class: 'link', onclick: rename }, 'Cambiar el nombre de esta carpeta'),
     loading ? el('div', { class: 'spin' }) : list.length ? el('div', { class: 'days' }, dirs.length ? el('div', { class: 'list' }, ...dirs.map(row)) : null, ...body) : el('p', { class: 'soft mid' }, show_ ? 'No hay nada de esto aquí.' : 'Todavía no hay nada aquí.'),
     more && el('button', { class: 'big dim', onclick: () => all ? whole(all.more) : (many += 240, files()) }, 'Ver más'),
-    !pick && !cur && me.faces && el('button', { class: 'link', onclick: enrol }, me.known ? 'Ya te reconozco en las fotos' : 'Reconocerme en las fotos'),
+    !pick && !cur && me.faces && el('button', { class: 'link', onclick: () => enrol() }, me.known ? 'Ya te reconozco en las fotos' : 'Reconocerme en las fotos'),
     el('button', { class: 'link', onclick: leave }, `Salir (${me.name})`));
 }
 // Small pictures come only when they are about to be seen, four at a time, and are kept while the app is open.
@@ -193,8 +204,8 @@ async function say(a, yes) { try { asked = (await line.ask({ op: 'answer', id: a
 async function leave() { if (sending) return note('Espera a que acabe de guardar.', true); if (!confirm(`¿Salir? Para volver te pedirá ${me.face ? FACE + ' o ' : ''}tu contraseña.`)) return; pass = undefined; look.once = true; let r = { again: true }; try { await line.ask({ op: 'bye' }); r = await line.ask({ op: 'hi', token: mem.get('token') || undefined }); } catch (e) { /* it leaves anyway */ } me = null; talk = []; minis.clear(); arrived(r); }
 
 // ---- being recognised: each person asks for it, with their own face, on their own phone
-function enrol() {
-  if (me.known) { page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open('') }, '‹ Volver'))), box(el('h1', {}, 'Ya te reconozco'), el('p', {}, 'Prueba a pedir: «fotos donde salgo yo». Las de antes las va mirando el PC poco a poco.'), big('Repetir mis fotos', shots, 'dim'), big('Dejar de reconocerme', async () => { if (!confirm('¿Dejar de reconocerte? Se borra lo que el PC sabe de tu cara.')) return; try { Object.assign(me, await line.ask({ op: 'sincara' })); note('Borrado.'); open(''); } catch (e) { note(why(e), true); } }, 'red'))); seen = 'enrol'; return; }
+function enrol(fresh_) {
+  if (me.known) { page(box(el('h1', {}, fresh_ ? `✓ Todo bien, ${me.name}` : 'Ya te reconozco'), el('p', {}, (fresh_ ? 'Ya te reconozco. ' : '') + 'Prueba a pedir: «fotos donde salgo yo». Las de antes las va mirando el PC poco a poco.'), big('Vale', () => open('')), el('button', { class: 'link', onclick: shots }, 'Repetir mis fotos'), el('button', { class: 'link', onclick: async () => { if (!confirm('¿Dejar de reconocerte? Se borra lo que el PC sabe de tu cara.')) return; try { Object.assign(me, await line.ask({ op: 'sincara' })); note('Borrado.'); open(''); } catch (e) { note(why(e), true); } } }, 'Dejar de reconocerme'))); seen = 'enrol'; return; }
   shots();
 }
 function shots() {
@@ -210,9 +221,11 @@ async function camera() {
     b.disabled = true; try {
       const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = el('canvas', { width: Math.round(v.videoWidth * k), height: Math.round(v.videoHeight * k) }); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); const j = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))).arrayBuffer());
       const way = line.best(), a = await line.ask({ op: 'cara', size: j.length }, way); for (let i = 0; i < j.length; i += 60000) await line.piece(a.id, i, j.subarray(i, i + 60000), way);
-      const r = await line.ask({ op: 'cara', id: a.id, adult: true }, way, 120000); if (!r.left) { off(); Object.assign(me, r); note('Hecho. Ya puedes buscarte.'); return seen === 'enrol' && enrol(); }
+      const r = await line.ask({ op: 'cara', id: a.id, adult: true }, way, 120000); if (r.poor) { off(); return page(box(el('h1', {}, 'No han quedado bien'), el('p', {}, 'No estoy seguro de reconocerte con esas fotos. Ponte de frente a una luz, sin gafas de sol ni gorra, y acerca un poco el móvil.'), big('Volver a hacer las fotos', camera), el('button', { class: 'link', onclick: () => open('') }, 'Ahora no'))); }
+      if (!r.left) { off(); Object.assign(me, r); return seen === 'enrol' && enrol(true); }
+      b.textContent = 'Hacer foto';
       what.textContent = SAY[3 - r.left]; n.textContent = `Foto ${4 - r.left} de 3`;
-    } catch (e) { note(why(e), true); if (/otra vez/.test(e.no || '') && /misma/.test(e.no)) { what.textContent = SAY[0]; n.textContent = 'Foto 1 de 3'; } } b.disabled = false;
+    } catch (e) { note(why(e), true); b.textContent = 'Repetir esta foto'; if (/otra vez/.test(e.no || '') && /misma/.test(e.no)) { what.textContent = SAY[0]; n.textContent = 'Foto 1 de 3'; } } b.disabled = false;
   });
   v.muted = true; v.srcObject = s; page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => { off(); open(''); } }, '‹ Volver'))), box(what, v, n, b)); v.play().catch(() => {}); const w = setInterval(() => { if (!v.isConnected) { clearInterval(w); off(); } }, 1000);
 }
@@ -403,14 +416,31 @@ async function chosen(list) {
   const d = el('dialog', {}, el('h2', {}, '¿Dónde lo guardo?'), el('p', { class: 'soft' }, `${files.length === 1 ? files[0].name : many} · ${size(total)}`), box, el('div', { class: mic ? 'three flat' : 'two' }, el('button', { class: 'big dim', onclick: () => picker(p => choose({ p }), (p, n) => choose({ p, make: n })) }, 'Otra carpeta'), el('button', { class: 'big dim', onclick: () => fresh1() }, 'Nueva'), mic || null), tell, what, el('p', { class: 'soft' }, 'Deja la app abierta hasta que acabe.'), el('div', { class: 'two' }, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cancelar'), ok));
   d.addEventListener('close', () => { if (rec) rec.drop(); d.remove(); }); document.body.append(d); draw(); what.replaceChildren(el('div', { class: 'spin' })); d.showModal(); let full = false; line.ask({ op: 'cabe' }).then(r => { if (total <= r.left) return; full = true; ok.disabled = true; tell.className = 'bad'; tell.textContent = `No cabe: esto ocupa ${size(total)} y ${r.why === 'limite' ? 'te quedan' : 'en el disco quedan'} ${size(r.left)}. ${r.why === 'limite' && !me.boss ? 'Elige menos o pide más sitio al dueño.' : 'Elige menos.'}`; }, () => {});
   for (const r of rows) { r.kind = await made(r.f); Object.assign(r, { when: made.last.when, lat: made.last.lat, lon: made.last.lon }); }
-  // Only when most of them are of one same day: a mixture has no folder of its own.
-  const dayKey = x => new Date(x).toDateString(), days = new Map(); for (const r of rows) if (r.when) days.set(dayKey(r.when), (days.get(dayKey(r.when)) || 0) + 1); const main = [...days].sort((a, b) => b[1] - a[1])[0];
-  if (main && main[1] >= rows.length * 0.7 && me.finds) { const r = rows.find(x => x.when && dayKey(x.when) === main[0] && x.lat != null) || rows.find(x => x.when && dayKey(x.when) === main[0]); line.ask({ op: 'propon', when: r.when, lat: r.lat, lon: r.lon }).then(q => { if (!q.path || !d.open) return; const o = add({ p: q.path, ...(q.make ? { make: q.make } : {}), n: q.n || 0 }, true); o.n = q.n || 0; o.idea = true; if (!touched && to.auto && q.n && priv(o)) to = o; draw(); }, () => {}); }
   const stem = n => n.replace(/\.[^.]+$/, ''), by = new Map(rows.filter(r => r.kind).map(r => [stem(r.f.name), r.kind]));
   for (const r of rows) r.kind ||= by.get(stem(r.f.name)) || (/^image\//.test(r.f.type) ? 'Fotos' : '');
   const groups = [...new Set(rows.map(r => r.kind))];
   what.replaceChildren(...groups.map(k => { const g = rows.filter(r => r.kind === k), s = el('select', { 'aria-label': 'Con qué se ha grabado', onchange: () => g.forEach(r => { r.kind = s.value; }) }, ...(k ? [] : [el('option', { value: '' }, '¿Con qué se ha grabado?')]), ...['iPhone', 'Osmo', 'Dron', 'iPad', 'Android', 'Fotos', 'Otros'].map(o => el('option', { value: o, selected: o === k }, o))); return el('div', { class: 'item' }, el('span', {}, el('b', {}, g.length === 1 ? '1 archivo' : g.length + ' archivos')), s); }));
   ok.disabled = full;
+  if (!me.finds || full) return; let plan; try { plan = await line.ask({ op: 'plan', rows: rows.map(r => ({ w: r.when, la: r.lat, lo: r.lon, k: /\.(pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp|pages|numbers|key)$/i.test(r.f.name) ? 'doc' : /^video/.test(r.f.type) || vid(r.f.name) ? 'video' : 'foto' })) }, undefined, 60000); } catch (e) { return; } if (!d.open || full) return; const g = plan.groups;
+  // One day alone is only an idea among the others; a day of everybody's, or several groups, are worth sorting.
+  if (g.length === 1 && !(g[0].shared && g[0].sub)) { if (g[0].i.length < rows.length * 0.7 || g[0].doc) return; const q = g[0], o = add({ p: q.path, ...(q.make ? { make: q.make } : {}) }, true); o.n = q.n || 0; o.idea = true; if (!touched && to.auto && q.n && priv(o)) to = o; draw(); return; }
+  if (!g.length || touched) return; tidyUp(d, rows, plan, () => { d.close(); goOn(); });
+}
+/** Several days, papers, or a day of everybody's: a place for each group, seen and accepted before anything is sent. */
+function tidyUp(d, rows, plan, done) {
+  const old = [...d.childNodes], g = plan.groups.map(x => ({ ...x, on: true, with: x.shared ? null : false, foto_: true, video_: true, to: { p: x.shared ? me.home : x.path, make: x.shared ? x.title : x.make } })), tot = k => g.reduce((n, x) => n + (x[k] || 0), 0), kindOf = i => plan.kinds[i];
+  plan.kinds = {}; rows.forEach((r, i) => { plan.kinds[i] = /^video/.test(r.f.type) || vid(r.f.name) ? 'video' : 'foto'; });
+  const list = el('div', { class: 'list' }), ok = el('button', { class: 'big', onclick: () => {
+    const put = (i, path, make) => jobs.push({ f: rows[i].f, path, make, got: 0, state: 'wait' }), auto = i => put(i, me.home, [rows[i].kind || 'Otros']);
+    for (const x of g) if (x.id) shush.add(x.id); for (const x of g) for (const i of x.i) { if (x.with && x[kindOf(i) + '_']) put(i, x.path, x.sub ? [kindOf(i) === 'video' ? 'Vídeos' : 'Fotos'] : []); else if (x.on) put(i, x.to.p, x.to.make ? [x.to.make] : []); else auto(i); } plan.loose.forEach(auto); done();
+  } }, 'Organízalo');
+  const draw = () => { ok.disabled = g.some(x => x.shared && x.with === null); list.replaceChildren(...g.map(x => {
+    if (x.shared) { const t = k => x[k] ? el('button', { class: 'chip', 'aria-pressed': String(x[k + '_']), onclick: () => { x[k + '_'] = !x[k + '_']; draw(); } }, `${x[k + '_'] ? '✓ ' : ''}${k === 'foto' ? count(x.foto) : count(0, x.video)}`) : null;
+      return el('div', { class: 'grp' }, el('b', {}, `${count(x.foto, x.video)} del ${x.when}`), el('p', {}, 'Hay una carpeta de todos: ', el('b', {}, x.title), x.others ? `. ${x.others} ya ${/ y /.test(x.others) ? 'han' : 'ha'} puesto lo suyo.` : '.', ' ¿Pones lo tuyo con lo de todos?'), x.with && x.foto && x.video ? el('div', { class: 'chips' }, t('foto'), t('video')) : null,
+        el('div', { class: 'two' }, el('button', { class: 'big ' + (x.with === true ? '' : 'dim'), 'aria-pressed': String(x.with === true), onclick: () => { x.with = true; draw(); } }, 'Con lo de todos'), el('button', { class: 'big ' + (x.with === false ? '' : 'dim'), 'aria-pressed': String(x.with === false), onclick: () => { x.with = false; draw(); } }, 'Solo para mí'))); }
+    return el('div', { class: 'grp' + (x.on ? ' sel' : '') }, el('button', { class: 'item tick' + (x.on ? ' sel' : ''), role: 'checkbox', 'aria-checked': String(x.on), onclick: () => { x.on = !x.on; draw(); } }, el('em', {}, x.on ? '✓' : ''), el('i', { class: 'dir' }), el('span', {}, el('b', {}, x.to.make || x.to.p.split('/').pop()), el('small', {}, `${count(x.foto, x.video, x.doc)} · ${x.to.make ? 'carpeta nueva en ' : ''}${way_(x.to.p)}`))), el('button', { class: 'link', onclick: () => picker(p => { x.to = { p }; x.on = true; draw(); }, (p, n) => { x.to = { p, make: n }; x.on = true; draw(); }) }, 'Cambiar carpeta'));
+  })); };
+  draw(); d.replaceChildren(...[el('h2', {}, '¿Te lo organizo?'), el('p', { class: 'soft' }, `He visto ${count(tot('foto'), tot('video'), tot('doc'))}${plan.days > 1 ? `, de ${plan.days} días distintos` : ''}.`), list, plan.loose.length ? el('p', { class: 'soft' }, `${plan.loose.length === 1 ? 'Hay 1 sin fecha: va' : `Hay ${plan.loose.length} sin fecha: van`} a tu carpeta.`) : null, el('p', { class: 'soft' }, 'Lo que no tenga tic va a tu carpeta, sin ordenar.'), el('div', { class: 'two' }, el('button', { class: 'big dim', onclick: () => d.replaceChildren(...old) }, 'Todo junto'), ok), el('button', { class: 'link', onclick: () => d.close() }, 'Cancelar')].filter(Boolean));
 }
 /** A name for a new folder, written or said. */
 function newFolder(p, done) {
@@ -435,7 +465,7 @@ async function goOn() {
     catch (e) { if (j.stop) j.state = 'stop'; else if (e.cut || (e.again && (j.tries = (j.tries || 0) + 1) < 20)) { j.state = 'wait'; await new Promise(r => setTimeout(r, 1500)); } else { j.state = 'bad'; j.why = e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'El móvil ya no deja leer este archivo. Elígelo otra vez.' : why(e); } }
     bars();
   }
-  running = sending = false; awake(false); bars(); if (seen === 'files') open(cur);
+  running = sending = false; awake(false); bars(); setTimeout(askHints, 6000); setTimeout(askHints, 30000); if (!jobs.some(j => j.state === 'bad')) setTimeout(() => { if (!running && !jobs.some(j => j.state !== 'done' && j.state !== 'stop')) { jobs.length = 0; bars(); } }, 9000); if (seen === 'files') open(cur);
 }
 async function send(j) {
   const f = j.f, way = line.best(), r = await line.ask({ op: 'put', path: j.path, make: j.make, name: f.name, size: f.size, time: f.lastModified }, way);

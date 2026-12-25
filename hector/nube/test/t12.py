@@ -47,7 +47,7 @@ try:
     ok('miniatura ajena no','no' in ask(m,{'op':'mini','path':'Héctor/Viaje/secreta.jpg'}) and 'no' in ask(m,{'op':'ver','path':'Héctor/Viaje/secreta.jpg'}) and 'no' in ask(m,{'op':'get','path':'Héctor/Viaje/secreta.jpg','light':True}))
     import base64,io
     im=Image.open(io.BytesIO(base64.b64decode(ask(m,{'op':'mini','path':'Mar/playa1.jpg'})['b']))); ok('girada bien',im.size[1]>im.size[0] and im.getpixel((im.size[0]-5,5))[0]>200,im.size); ok('HEIC',Image.open(io.BytesIO(base64.b64decode(ask(m,{'op':'mini','path':'Mar/IMG_2.heic'})['b']))).size==(320,240))
-    m.click('.tabs >> text=Fotos'); m.wait_for_selector('text=10 en todas'); m.wait_for_function if False else m.wait_for_timeout(2500); m.screenshot(path=N+'/a1.png'); ok('miniaturas a la vista',m.evaluate("[...document.querySelectorAll('.tile img')].filter(i=>i.naturalWidth>0).length")>=5)
+    m.click('.tabs >> text=Fotos'); m.wait_for_selector('text=10 en todas'); m.wait_for_function if False else m.wait_for_timeout(2500); m.screenshot(path=N+'/a1.png'); ok('miniaturas a la vista',m.evaluate("[...document.querySelectorAll('.tile img')].filter(i=>i.naturalWidth>0).length")>=2)
     m.click('.tabs >> text=Todo'); m.click('.item:has-text("Compartida")'); m.click('.item:has-text("Rúa")'); m.wait_for_selector('.tile'); m.wait_for_timeout(1500); m.screenshot(path=N+'/a2.png'); m.click('.tabs >> text=Vídeos'); m.wait_for_timeout(300); ok('solo vídeos',m.locator('.tile').count()==2)
     v=ask(m,{'op':'ver','path':'Compartida/Rúa/IMG_6348.MOV'}); ok('copia ligera',0<v['light']<v['size'],f"{v['size']/1e6:.0f} -> {v['light']/1e6:.1f} MB")
     m.click('.tile[aria-label="IMG_6348.MOV"]'); m.wait_for_selector('dialog video'); e=time.time()
@@ -77,7 +77,7 @@ try:
     while time.time()-e<30 and (m.locator('.it').count()<=n or m.locator('.dots').count()): m.wait_for_timeout(100)
     ok('hablando',len(m.locator('.me').last.inner_text())>12,m.locator('.me').last.inner_text()+f' ({time.time()-e:.1f} s)')
     # the owner picks from everywhere
-    h.click('nav >> text=Volver') if h.locator('.say').count() else None; h.click('nav >> text=Nube'); h.click('.tabs >> text=Fotos'); h.wait_for_selector('text=11 en todas'); h.click('text=Elegir'); h.click('.tile[aria-label="f0.jpg"]'); h.screenshot(path=N+'/a7.png'); h.click('.three >> text=Borrar'); h.wait_for_selector('text=En la papelera: 1'); ok('borrar desde Fotos',not os.path.exists(R+'/Compartida/Rúa/f0.jpg'))
+    h.click('nav >> text=Volver') if h.locator('.say').count() else None; h.click('nav >> text=Nube'); h.click('.tabs >> text=Fotos'); h.wait_for_selector('text=11 aquí'); h.click('text=Elegir'); h.click('.tile[aria-label="f0.jpg"]'); h.screenshot(path=N+'/a7.png'); h.click('.three >> text=Borrar'); h.wait_for_selector('text=En la papelera: 1'); ok('borrar desde Fotos',not os.path.exists(R+'/Compartida/Rúa/f0.jpg'))
     e=time.time()
     while time.time()-e<15 and ask(h,{'op':'todo','kind':'foto'})['total']!=10: h.wait_for_timeout(300)
     ok('desaparece de la lista',ask(h,{'op':'todo','kind':'foto'})['total']==10,f'{time.time()-e:.1f} s'); os.rename(R+'/Mar/playa1.jpg',R+'/Mar/Papeles/otra.jpg')

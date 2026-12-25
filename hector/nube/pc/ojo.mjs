@@ -38,7 +38,7 @@ export class Eye {
       create index if not exists c_hecha on cosas(hecha); create virtual table if not exists busca using fts5(todo, tokenize='unicode61 remove_diacritics 2');`);
     // Since 1.3: where, who (only who asked for it), how many faces, what is said, and whether each was looked at.
     const has = new Set(db.prepare('pragma table_info(cosas)').all().map(c => c.name)), add = (n, t) => { if (!has.has(n)) db.exec(`alter table cosas add column ${n} ${t}`); };
-    add('sitio', 'text'); add('caras', 'integer default 0'); add('quienes', "text default ''"); add('cuantas', 'integer'); add('oido', 'integer default 0'); add('dicho', "text default ''"); add('autor', "text default ''"); this.authors = new Map();
+    add('sitio', 'text'); add('caras', 'integer default 0'); add('quienes', "text default ''"); add('cuantas', 'integer'); add('oido', 'integer default 0'); add('dicho', "text default ''"); add('autor', "text default ''"); const dated = !has.has('sabida'); add('sabida', 'integer default 0'); if (dated) db.exec("update cosas set info=0 where tipo in ('foto','video')"); this.authors = new Map();
     this.q = new Map(); if (!has.has('sitio')) for (const c of db.prepare('select id from cosas').all()) this.words(c.id);
   }
   p(sql) { let s = this.q.get(sql); if (!s) this.q.set(sql, s = this.db.prepare(sql)); return s; }
@@ -80,6 +80,9 @@ export class Eye {
     const kind = { foto: 'foto imagen', video: 'vídeo', doc: 'documento papel archivo', audio: 'audio sonido' }[c.tipo] || '';
     this.p('delete from busca where rowid=?').run(id); this.p('insert into busca(rowid,todo) values(?,?)').run(id, [c.ruta.replace(/[/_.-]/g, ' '), c.nombre, kind, MONTHS[m], d.getFullYear(), DAYS[d.getDay()], season, c.aparato, /DJI|^FC\d|Osmo|Pocket/i.test(c.aparato + ' ' + c.nombre) ? (/Osmo|Pocket|OP4/i.test(c.aparato + ' ' + c.ruta) ? 'osmo pocket' : 'dron drone desde el aire') : '', c.sitio, c.que, c.texto, c.dicho].filter(Boolean).join(' '));
   }
+
+  /** It was moved here, not by the person: the list knows at once. */
+  moved(id, ruta) { const old = this.at(ruta); if (old && old.id !== id) this.forget(old.id); this.p('update cosas set ruta=?, nombre=? where id=?').run(ruta, ruta.split('/').pop(), id); this.words(id); }
 
   // ---- the work, one thing at a time: first what is seen in the lists, then the light copies, then the assistant's look
   async loop() {
@@ -123,7 +126,7 @@ export class Eye {
       const g = /^([+-][\d.]+)([+-][\d.]+)/.exec(t['com.apple.quicktime.location.ISO6709'] || ''); if (g) { o.lat = +g[1]; o.lon = +g[2]; }
     }
     if (c.tipo === 'doc') o.texto = (await words(f)).slice(0, 20000);
-    this.set(c.id, o);
+    if (o.hecha) o.sabida = 1; this.set(c.id, o); await this.onseen?.(this.get(c.id));
   }
   /** A small picture for the lists and a larger one for the assistant. */
   async shrink(c) {
