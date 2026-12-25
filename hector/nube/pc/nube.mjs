@@ -1,0 +1,211 @@
+// HRF Nube on the PC: who may come in, and what each one may do.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { Hub, json, piece, mark, newKey, read } from './linea.mjs';
+import { Disk, Fail, clean } from './disco.mjs';
+
+const scrypt = promisify(crypto.scrypt);
+const code = n => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % 32]).join(''); };
+const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url');
+const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
+export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
+export const VERSION = '1.0';
+/** Everybody's folder. */
+const SHARED = 'Compartida';
+/** Through the bridge only what is reasonable; bigger things need the direct way. */
+const BY_BRIDGE = 4e9, TRIES = 5, LOCK = 15 * 60e3;
+
+export class Cloud {
+  constructor({ home, bridge = 'wss://hrf-puente.hectorromanfores.workers.dev/', notify = () => {}, awake = () => {} }) {
+    this.home = home; this.bridge = bridge; this.notify = notify; this.awake = awake; this.file = path.join(home, 'datos.json'); this.puts = new Map(); this.log = []; this.pending = new Map(); this.fails = new Map(); this.slow = new Map(); this.passes = new Map();
+  }
+  async start() {
+    await fsp.mkdir(this.home, { recursive: true });
+    let raw = null; try { raw = await fsp.readFile(this.file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    this.data = raw ? JSON.parse(raw) : { room: code(24), key: newKey(), root: '', users: [], invites: [] };
+    if (!raw) await this.save();
+    if (this.data.root) await this.open(this.data.root).catch(e => { this.trouble = 'No encuentro el disco: ' + this.data.root; });
+    this.hub = new Hub({ bridge: this.bridge, room: this.data.room, key: this.data.key, take: (l, b) => this.take(l, b), left: l => this.left(l), changed: () => this.changed?.() });
+    this.watch = setInterval(() => { this.tidy(); if (!this.disk && this.data.root) this.open(this.data.root).catch(() => {}); }, 30000);
+  }
+  async stop() { clearInterval(this.watch); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
+  save() { return this.saving = (this.saving || Promise.resolve()).then(async () => { const t = this.file + '.nuevo'; await fsp.writeFile(t, JSON.stringify(this.data, null, 1), { mode: 0o600 }); await fsp.rename(t, this.file); }); }
+  async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
+  say(t) { this.log.unshift({ at: Date.now(), t }); this.log.length = Math.min(this.log.length, 200); this.changed?.(); }
+  get link() { return `${PAGE}#${this.data.room}.${mark(this.hub.pub)}`; }
+  user(id) { return this.data.users.find(u => u.id === id); }
+
+  // ---- people
+  /** `sure`: shown in person, so whoever uses it comes in at once. */
+  async invite(role, sure) {
+    if (!['dueño', 'acceso', 'equipo'].includes(role)) throw new Fail('Falta elegir qué puede hacer.');
+    if (!this.disk) throw new Fail('Primero elige la carpeta en el PC.');
+    const c = code(16), until = Date.now() + (sure ? 10 * 60e3 : 48 * 3600e3);
+    this.data.invites = this.data.invites.filter(i => i.until > Date.now()).slice(-30); this.data.invites.push({ h: sha(c), role, sure, until }); await this.save();
+    return { link: `${this.link}.${c}`, until };
+  }
+  async join(m, l) {
+    this.guard('invite');
+    const i = this.data.invites.find(x => x.until > Date.now() && same(x.h, sha(m.code)));
+    if (!i) { this.miss('invite'); throw new Fail('Este código ya se ha usado o ha caducado. Pide otro.'); }
+    const name = clean(text(m.name, 40)), pass = String(m.pass ?? '');
+    if (pass.length < 8) throw new Fail('La contraseña tiene que tener 8 letras o números como mínimo.');
+    if (name.toLowerCase() === SHARED.toLowerCase() || this.data.users.some(u => u.name.toLowerCase() === name.toLowerCase())) throw new Fail('Ya hay alguien con ese nombre. Pon otro, por ejemplo con tu apellido.');
+    this.data.invites = this.data.invites.filter(x => x !== i);
+    const salt = crypto.randomBytes(16).toString('base64url'), u = { id: code(10), name, role: i.role, folder: name, salt, hash: (await scrypt(pass, salt, 32)).toString('base64url'), devices: [] };
+    if (this.data.users.some(x => x.name.toLowerCase() === name.toLowerCase())) throw new Fail('Ya hay alguien con ese nombre. Pon otro.');
+    this.data.users.push(u); await this.disk.ready(); await fsp.mkdir(path.join(this.disk.real, u.folder), { recursive: true });
+    this.say(`${name} ha creado su usuario`); return this.device(u, m, l, i.sure);
+  }
+  guard(k) { const f = this.fails.get(k); if (f && f.until > Date.now()) throw new Fail(`Demasiados intentos. Espera ${Math.ceil((f.until - Date.now()) / 60e3)} minutos.`); }
+  miss(k) { const f = this.fails.get(k) || { n: 0, until: 0 }; f.n++; f.at = Date.now(); if (f.n >= TRIES) { f.n = 0; f.until = Date.now() + LOCK; const who = k === 'invite' ? 'un código de invitación' : k.startsWith('face') ? 'el reconocimiento facial' : `«${k}»`; this.say(`Alguien ha fallado ${TRIES} veces con ${who}. Bloqueado 15 minutos.`); this.notify('HRF Nube', `Alguien ha fallado ${TRIES} veces con ${who}.`); } this.fails.set(k, f); }
+  async login(m, l) {
+    const k = text(m.name, 40).toLowerCase(); this.guard(k);
+    const u = this.data.users.find(x => x.name.toLowerCase() === k), h = await scrypt(String(m.pass ?? '').slice(0, 200), u?.salt || 'x', 32);
+    if (!u || !same(h.toString('base64url'), u.hash)) { this.miss(k); throw new Fail('El nombre o la contraseña no son correctos.'); }
+    this.fails.delete(k); return this.device(u, m, l, false);
+  }
+  async device(u, m, l, sure) {
+    const what = text(m.device, 40) || 'un aparato', old = m.token && u.devices.find(d => same(d.h, sha(m.token)));
+    if (old?.ok) return this.enter(l, u, old);
+    if (old && this.pending.has(old.id)) { this.pending.get(old.id).line = l; l.state.wants = old.id; return { wait: true, token: m.token }; }
+    if (old) u.devices = u.devices.filter(d => d !== old);
+    const token = crypto.randomBytes(32).toString('base64url'), d = { id: code(10), h: sha(token), name: what, ok: sure, seen: Date.now() };
+    u.devices = u.devices.filter(x => x.ok).slice(-9); u.devices.push(d); await this.save();
+    if (sure) return { ...this.enter(l, u, d), token };
+    this.pending.set(d.id, { user: u.id, line: l, at: Date.now() }); l.state.wants = d.id;
+    this.say(`${u.name} quiere entrar desde ${what}`); this.notify('HRF Nube', `${u.name} quiere entrar desde ${what}.`); this.tell('dueño');
+    return { wait: true, token };
+  }
+  /** `pass` lets the same open app come back after a cut without asking for the face again. */
+  enter(l, u, d) {
+    l.state.user = u.id; l.state.device = d.id; l.state.face = null; d.seen = Date.now(); this.changed?.();
+    const pass = crypto.randomBytes(24).toString('base64url'), now = Date.now(); for (const [k, p] of this.passes) if (p.until < now) this.passes.delete(k);
+    this.passes.set(sha(pass), { device: d.id, until: now + 12 * 3600e3 }); return { ...this.me(u), pass, face: !!d.face };
+  }
+  /** The phone recognised its owner (face, finger): it signs this PC's question with a key that never leaves it. */
+  async face(m, l) {
+    const f = l.state.face; l.state.face = null; const u = f && this.user(f.user), d = u?.devices.find(x => x.id === f.device); if (!d?.ok || !d.face) throw new Fail('Entra con tu contraseña.');
+    this.guard('face' + d.id); const b = t => Buffer.from(String(t ?? ''), 'base64url'), auth = b(m.auth), client = b(m.client), page = new URL(PAGE); let good = false;
+    try {
+      const c = JSON.parse(client.toString()), key = crypto.createPublicKey({ key: b(d.face.key), format: 'der', type: 'spki' });
+      good = c.type === 'webauthn.get' && c.challenge === f.ask && c.origin === page.origin && auth.length >= 37 && auth.subarray(0, 32).equals(crypto.createHash('sha256').update(page.hostname).digest()) && (auth[32] & 5) === 5
+        && crypto.verify('sha256', Buffer.concat([auth, crypto.createHash('sha256').update(client).digest()]), key, b(m.sig));
+    } catch { /* not good */ }
+    if (!good) { this.miss('face' + d.id); throw new Fail('No te ha reconocido. Entra con tu contraseña.'); }
+    return this.enter(l, u, d);
+  }
+  async faceOn(m, l, u) {
+    const d = u.devices.find(x => x.id === l.state.device); if (!d) return; if (!m.key) { delete d.face; await this.save(); return; }
+    try { const k = crypto.createPublicKey({ key: Buffer.from(String(m.key), 'base64url'), format: 'der', type: 'spki' }); if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails.namedCurve !== 'prime256v1') throw 0; } catch { throw new Fail('Este aparato no lo permite.'); }
+    d.face = { id: text(m.id, 400), key: String(m.key) }; await this.save();
+  }
+  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, asks: u.role === 'dueño' ? this.asks() : undefined }; }
+  async token(m, l) {
+    const h = sha(m.token); for (const u of this.data.users) for (const d of u.devices) if (same(d.h, h)) {
+      if (d.ok) {
+        const p = m.pass && this.passes.get(sha(m.pass)); if (!d.face || (p && p.device === d.id && p.until > Date.now())) return this.enter(l, u, d);
+        l.state.face = { user: u.id, device: d.id, ask: crypto.randomBytes(32).toString('base64url') }; return { look: { id: d.face.id, ask: l.state.face.ask }, name: u.name };
+      }
+      if (this.pending.has(d.id)) { this.pending.get(d.id).line = l; l.state.wants = d.id; return { wait: true }; }
+    }
+    return { out: true };
+  }
+  asks() { return [...this.pending].map(([id, p]) => { const u = this.user(p.user), d = u?.devices.find(x => x.id === id); return d && { id, name: u.name, device: d.name }; }).filter(Boolean); }
+  /** The owner says yes or no to a device. */
+  async answer(id, yes) {
+    const p = this.pending.get(id); if (!p) return; this.pending.delete(id);
+    const u = this.user(p.user), d = u?.devices.find(x => x.id === id); if (!d) return;
+    if (yes) d.ok = true; else u.devices = u.devices.filter(x => x !== d);
+    await this.save(); this.say(`${u.name}, ${d.name}: ${yes ? 'aceptado' : 'rechazado'}`);
+    if (this.hub.lines.get(p.line.name) === p.line) p.line.send(json(yes ? { op: 'me', ...this.enter(p.line, u, d) } : { op: 'out', why: 'No te han aceptado en este aparato.' }));
+    this.tell('dueño');
+  }
+  async kick(id) { const u = this.user(id); if (!u) return; this.data.users = this.data.users.filter(x => x !== u); for (const [k, p] of this.pending) if (p.user === id) this.pending.delete(k); await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) { l.send(json({ op: 'out', why: 'Ya no tienes acceso.' })); this.left(l); l.state = {}; } this.say(`${u.name} ya no puede entrar. Sus archivos siguen aquí.`); }
+  async role(id, role) { const u = this.user(id); if (u && ['acceso', 'equipo', 'dueño'].includes(role)) { u.role = role; await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) l.send(json({ op: 'me', ...this.me(u) })); this.changed?.(); } }
+  tell(role) { for (const l of this.hub.lines.values()) { const u = this.user(l.state.user); if (u?.role === role) l.send(json({ op: 'asks', asks: this.asks() })); } this.changed?.(); }
+  people() { const on = new Set([...this.hub.lines.values()].map(l => l.state.user)); return this.data.users.map(u => ({ id: u.id, name: u.name, role: u.role, on: on.has(u.id), devices: u.devices.filter(d => d.ok).map(d => d.name) })); }
+  tidy() { const now = Date.now(); for (const [k, f] of this.fails) if (f.until < now && now - f.at > LOCK) this.fails.delete(k); for (const [k, p] of this.pending) if (now - p.at > 24 * 3600e3) this.pending.delete(k); for (const [k, p] of this.puts) if (now - p.put.moved > 10 * 60e3) { p.put.stop(); this.puts.delete(k); } this.stir(); }
+  stir() { const on = this.puts.size > 0 || [...this.slow.values()].some(Boolean); if (on !== this.up) { this.up = on; this.awake(on); } }
+
+  // ---- what a phone asks
+  async take(l, b) {
+    if (b[0] === 10) return this.bytes(l, b);
+    if (b[0] !== 1) return;
+    let m; try { m = read(b); } catch { return; }
+    if (m.op === 'offer') { if (l.state.user && typeof m.sdp === 'string' && m.sdp.length < 20000) try { l.offer(m.sdp); } catch { l.drop(); } return; }
+    if (m.op === 'got') { const g = l.state.gets?.get(m.id); if (g) { g.sure = Math.max(g.sure, Number(m.at) || 0); g.wake?.(); } return; }
+    const back = o => l.send(json({ re: m.n, ...o }));
+    try { back(await this.does(l, m) || { ok: true }); }
+    catch (e) { if (!(e instanceof Fail)) console.error(new Date().toISOString(), m.op, e.message); back({ again: !!e.again, no: e instanceof Fail ? e.message : e.code === 'ENOSPC' ? 'No cabe en el disco del PC.' : 'El PC no ha podido hacerlo. Prueba otra vez.' }); }
+  }
+  async does(l, m) {
+    switch (m.op) {
+      case 'hi': return m.token ? this.token(m, l) : { out: true };
+      case 'join': return this.join(m, l);
+      case 'login': return this.login(m, l);
+      case 'face': return this.face(m, l);
+    }
+    const u = this.user(l.state.user); if (!u) return { out: true };
+    if (m.op === 'bye') { u.devices = u.devices.filter(d => d.id !== l.state.device); await this.save(); this.left(l); l.state = {}; return { out: true }; }
+    if (m.op === 'faceon') { await this.faceOn(m, l, u); return; }
+    if (['invite', 'answer', 'people', 'kick', 'role'].includes(m.op)) {
+      if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');
+      if (m.op === 'invite') return this.invite(m.role === 'acceso' ? 'acceso' : 'equipo', !!m.sure);
+      if (m.op === 'answer') { await this.answer(m.id, !!m.yes); return { asks: this.asks() }; }
+      if (m.op === 'kick') { if (m.id === u.id) throw new Fail('No puedes echarte a ti mismo.'); await this.kick(m.id); }
+      if (m.op === 'role') { if (m.id === u.id || m.role === 'dueño') throw new Fail('Eso no se puede cambiar aquí.'); await this.role(m.id, m.role); }
+      return { people: this.people(), me: u.id };
+    }
+    if (!this.disk) throw new Fail('El PC no encuentra el disco. ¿Está conectado?');
+    // Everyone starts at the same top. The team sees there only its own folder and everybody's.
+    const base = '', p = String(m.path ?? '').split('/').filter(Boolean).join('/'), first = p.split('/')[0], team = u.role === 'equipo';
+    if (team && first && first !== u.folder && first !== SHARED) throw new Fail('Esa carpeta no existe.');
+    if (team && !first && m.op !== 'ls' && ['mkdir', 'put', 'ren', 'get'].includes(m.op)) throw new Fail('Entra antes en tu carpeta o en Compartida.');
+    switch (m.op) {
+      case 'ls': { const list = await this.disk.list(base, p); return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
+      case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
+      case 'ren': {
+        const top = !base && !p.includes('/'); if (top && (p.toLowerCase() === SHARED.toLowerCase() || this.data.users.some(x => x.folder.toLowerCase() === p.toLowerCase()))) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
+        return { name: await this.disk.rename(base, p, m.name) };
+      }
+      case 'put': {
+        if (!l.straight && m.size > BY_BRIDGE) throw new Fail('Es muy grande para esta conexión. Prueba desde un wifi de casa: allí va directo.');
+        const put = await this.disk.put(base, p, { name: m.name, size: m.size, time: Number(m.time) || 0, make: Array.isArray(m.make) ? m.make : [] });
+        if (put.done) return { done: true, name: put.name };
+        const id = this.last = ((this.last || 0) % 4e9) + 1; this.puts.set(id, { put, line: l, user: u.name }); this.stir(); this.changed?.(); return { id, from: put.from };
+      }
+      case 'sum': { const x = this.mine(l, m.id); try { return { sure: await x.put.check(m.at, m.len, String(m.hash)) }; } catch (e) { await x.put.stop(); this.puts.delete(m.id); throw e; } }
+      case 'end': { const x = this.mine(l, m.id), name = await x.put.end(); this.puts.delete(m.id); this.stir(); this.say(`${u.name} ha guardado «${name}»`); return { name }; }
+      case 'stop': { const x = this.puts.get(m.id); if (x?.line === l) { await x.put.stop(); this.puts.delete(m.id); this.stir(); } return; }
+      case 'get': return this.give(l, base, p);
+      case 'quit': { const g = l.state.gets?.get(m.id); if (g) { g.off = true; g.wake?.(); } return; }
+    }
+    throw new Fail('Actualiza HRF Nube.');
+  }
+  mine(l, id) { const x = this.puts.get(id); if (!x || x.line !== l) throw new Fail('Se ha cortado. Sigo por donde iba.', true); return x; }
+  bytes(l, b) { if (b.length < 14) return; const x = this.puts.get(b.readUInt32BE(1)); if (x?.line === l) x.put.write(b.readDoubleBE(5), b.subarray(13)).catch(() => {}); }
+
+  /** Sends a file to the phone, never more than 8 MB ahead of what it says it has. */
+  async give(l, base, rel) {
+    const full = await this.disk.at(base, rel), s = await fsp.stat(full); if (!s.isFile()) throw new Fail('Eso es una carpeta.');
+    const id = this.last = ((this.last || 0) % 4e9) + 1, g = { sure: 0, off: false }; (l.state.gets ||= new Map()).set(id, g);
+    const alive = () => !g.off && this.hub.lines.get(l.name) === l && l.state.gets?.get(id) === g;
+    setTimeout(async () => {
+      const f = await fsp.open(full, 'r').catch(() => null); if (!f) return; this.slow.set(id, true); this.stir();
+      try {
+        for (let at = 0; at < s.size && alive();) {
+          if (at - g.sure > 8e6) { await new Promise(r => { g.wake = r; setTimeout(r, 1000); }); if (Date.now() - (g.at ||= Date.now()) > 60e3 && g.was === g.sure) break; if (g.was !== g.sure) { g.was = g.sure; g.at = Date.now(); } continue; }
+          const b = Buffer.allocUnsafe(Math.min(l.straight ? 65000 : 262144, s.size - at)), r = await f.read(b, 0, b.length, at); if (!r.bytesRead) break;
+          l.send(piece(id, at, b.subarray(0, r.bytesRead))); at += r.bytesRead;
+        }
+      } finally { await f.close(); l.state.gets?.delete(id); this.slow.delete(id); this.stir(); }
+    }, 0);
+    return { id, size: s.size };
+  }
+  left(l) { for (const [id, x] of this.puts) if (x.line === l) { x.put.stop(); this.puts.delete(id); } l.state.gets = null; this.stir(); this.changed?.(); }
+}
