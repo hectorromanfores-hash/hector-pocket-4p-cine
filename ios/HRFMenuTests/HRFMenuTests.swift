@@ -84,7 +84,7 @@ final class HRFMenuTests: XCTestCase {
         app.open(URL(string: "hrfdirector://grupo/abcdefghijkmnpqrstuvwxyz")!)
         XCTAssertTrue(app.staticTexts["Llevo el dron"].waitForExistence(timeout: 15))
         shot("grupo-entrar")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Llevo el dron")).allElementsBoundByIndex.last?.tap()
+        app.collectionViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Llevo el dron")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Esperando al dron…"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["rtmp://172.20.10.1:1935/live/dron"].exists)
         Thread.sleep(forTimeInterval: 8)

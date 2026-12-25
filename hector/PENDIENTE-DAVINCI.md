@@ -61,3 +61,4 @@
 - 14:29 HRF Nube: cada persona crea subcarpetas (y dentro de otras) en la suya y les cambia el nombre. Estructura: nube\Mar\Osmo\Ensayo, nube\Mar\iPhone; sin elegir, se separa sola por aparato.
 - 14:33 HRF Nube antes de las 15:30. 14:36: carpeta «Compartida» para todos (subcarpetas con fecha/nombre: Cabalgata Papá Noel, Fin de año).
 - 14:49 HRF NUBE 1.0 ENTREGADA en C:\Users\hecto\Desktop\HRF Nube (programa Node empaquetado con esbuild; datos en %APPDATA%\HRF Nube). Página publicada en rama invitado-web, carpeta nube/. Pruebas: hector/nube/test/t.py (directo y --puente), todas OK en Linux. Sin probar aún en su Windows ni en su iPhone. Detección de aparato sin comprobar con vídeos suyos.
+- 14:53 HRF DIRECTOR 1.6 ENTREGADA (iPad/iPhone y PC). Puente comprobado en iPad simulado. La prueba de que el papel elegido se recuerda no llegó a pasar (fallo del propio test, ya corregido): confirmar en su aparato.

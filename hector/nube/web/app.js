@@ -158,10 +158,11 @@ async function show(i) {
 }
 
 // ---- sending
-const WHO = [['iPhone', /iPhone/], ['iPad', /iPad \w|iPad Pro|iPad Air/], ['Osmo', /Osmo ?Pocket|DJI Pocket|OP4|Osmo ?Action/i], ['Dron', /DJI (Mini|Air|Mavic|Avata|Neo|Flip)|FC\d{4}|Mini ?\d Pro|DJIMini|DJIAir|DJIMavic/i]];
+const WHO = [['iPhone', /iPhone/], ['iPad', /iPad \w|iPad Pro|iPad Air/], ['Osmo', /Osmo ?Pocket|DJI Pocket|DJI ?Osmo/i], ['Dron', /DJI (Mini|Air|Mavic|Avata|Neo|Flip)|DJI FC\d{4}|DJIMini|DJIAir|DJIMavic/i]];
 const latin = b => new TextDecoder('latin1').decode(b);
 /** What it was filmed with, from what the camera writes inside the file. */
 async function made(f) {
+  if (/^DJI_.*\.SRT$/i.test(f.name)) return 'Dron';        // only the drone writes its flight beside the video
   try {
     const head = new Uint8Array(await f.slice(0, 262144).arrayBuffer()); let t = latin(head);
     if (/^....(ftyp|moov|mdat|wide|free)/s.test(t)) {
