@@ -30,5 +30,7 @@ nav button{white-space:nowrap}.bar>span .chip{padding:8px 10px;font-size:14px;ma
 dialog [hidden]{display:none}
 .who small{display:block}
 .picking [data-p]{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.picking [data-p] img{pointer-events:none;-webkit-user-drag:none}
+.grp{background:var(--b);border-radius:14px;padding:12px;display:grid;gap:10px}.grp .item{padding:4px;background:none;outline:0}.grp .link{justify-self:start;padding:4px 8px;min-height:36px}.hint{border:1px solid var(--a)}.chip.yes{background:var(--a);color:#1a1200;font-weight:650}.chips{display:flex;flex-wrap:wrap;gap:8px}
+body:has(main .say:not(.in)) #jobs{bottom:calc(84px + env(safe-area-inset-bottom))}
 </style></head><body><div id="top"><img src="icono-192.png" alt=""><b>HRF Nube</b><span id="way"></span></div><div id="note" role="status" aria-live="polite"></div><main id="main"></main><div id="jobs" hidden></div><input id="pick" type="file" multiple hidden>
 <script src="qrcode.js"></script><script src="linea.js"></script><script src="app.js"></script></body></html>
