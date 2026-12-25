@@ -194,7 +194,9 @@
         private func stop() {
             pipe?.stop()
             pipe = nil
+            let gone = Array(lines.values)
             lines.removeAll()
+            gone.forEach { $0(.shut) }
         }
 
         func link(_ key: String, _ event: @escaping (NetPipe.Event) -> Void) {

@@ -31,7 +31,7 @@
         func open(_ link: URL) {
             guard link.scheme == "hrfdirector", let code = NetGroup.read(link.absoluteString) else { return }
             NetMember.shared.join(code)
-            if screen == .menu { showsGroup = true }
+            if screen == .menu || screen == .camera { showsGroup = true }
         }
 
         func go(_ next: Screen) {

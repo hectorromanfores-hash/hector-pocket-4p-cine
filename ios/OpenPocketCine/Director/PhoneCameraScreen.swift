@@ -78,6 +78,7 @@
             .onChange(of: camera.zoom) { _, _ in report() }
             .onChange(of: camera.settings) { _, _ in report() }
             .onReceive(tick) { _ in report() }
+            .onReceive(NetMember.shared.$room.dropFirst()) { _ in link.searchAgain() }
             .onChange(of: link.connected) { _, director in if director == nil { held = false } }
             .sheet(isPresented: $showSettings) {
                 PhoneCameraSettingsSheet(camera: camera, link: link, leave: leave)
