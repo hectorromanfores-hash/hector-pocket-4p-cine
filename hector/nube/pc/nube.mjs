@@ -15,7 +15,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -106,7 +106,7 @@ export class Cloud {
     try { const k = crypto.createPublicKey({ key: Buffer.from(String(m.key), 'base64url'), format: 'der', type: 'spki' }); if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails.namedCurve !== 'prime256v1') throw 0; } catch { throw new Fail('Este aparato no lo permite.'); }
     d.face = { id: text(m.id, 400), key: String(m.key) }; await this.save();
   }
-  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, boss: u.role === 'dueño', finds: !!this.eye, hears: !!this.brain?.voice, v: VERSION, asks: u.role === 'dueño' ? this.asks() : undefined }; }
+  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, boss: u.role === 'dueño', finds: !!this.eye, hears: !!this.brain?.voice, voices: this.brain?.voices || [], v: VERSION, asks: u.role === 'dueño' ? this.asks() : undefined }; }
   async token(m, l) {
     const h = sha(m.token); for (const u of this.data.users) for (const d of u.devices) if (same(d.h, h)) {
       if (d.ok) {
@@ -172,7 +172,7 @@ export class Cloud {
     if (team && first && first !== u.folder && first !== SHARED) throw new Fail('Esa carpeta no existe.');
     if (team && !first && m.op !== 'ls' && ['mkdir', 'put', 'ren', 'get'].includes(m.op)) throw new Fail('Entra antes en tu carpeta o en Compartida.');
     const tops = team ? [u.folder, SHARED] : null, eye = this.eye;
-    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida'].includes(m.op)) {
+    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida', 'voz'].includes(m.op)) {
       if (!eye) throw new Fail('Falta actualizar HRF Nube en el PC.');
       const one = () => { const c = eye.at(p); if (!c || !this.finder.allowed(c, tops)) throw new Fail('Ese archivo ya no está.'); return c; };
       if (m.op === 'todo') {
@@ -182,6 +182,7 @@ export class Cloud {
       }
       if (m.op === 'mini') { const c = one(); if (!c.mini) return { wait: true }; const b = await fsp.readFile(eye.small(c.id)).catch(() => null); return b ? { b: b.toString('base64') } : { wait: true }; }
       if (m.op === 'ver') { const c = one(), s = c.ligero === 1 ? await fsp.stat(eye.lite(c.id)).catch(() => null) : null; return { size: c.peso, light: s ? s.size : 0, same: c.ligero === 2, secs: c.dura || 0, k: c.tipo, t: c.hecha }; }
+      if (m.op === 'voz') { const t = text(m.text, 500); if (!t) return {}; if (l.state.speaking) throw new Fail('Un momento.'); l.state.speaking = true; try { return { b: (await this.brain.speak(t, m.voice)).toString('base64') }; } catch (e) { console.error('hablar', e.message); throw new Fail('No he podido decirlo en voz alta.'); } finally { l.state.speaking = false; } }
       if (m.op === 'olvida') { this.finder.forget(l.state.device); return; }
       if (m.op === 'oye') { if (!this.brain.voice) throw new Fail('El asistente todavía no entiende la voz. Escríbelo.'); const size = Number(m.size); if (!(size > 0 && size < 6e6)) throw new Fail('Es demasiado largo. Dilo más corto.'); const id = this.last = ((this.last || 0) % 4e9) + 1; l.state.voice = { id, b: Buffer.alloc(size), got: 0 }; return { id }; }
       const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.finder.ask(k, tops, t); } finally { this.talking.delete(k); } };

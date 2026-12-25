@@ -22,7 +22,7 @@ class H(http.server.BaseHTTPRequestHandler):
         s.send_response(200); s.send_header('Content-Type','text/html' if p.endswith('html') else 'text/javascript' if p.endswith('js') else 'image/png'); s.end_headers(); s.wfile.write(b)
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1',8096),H).serve_forever,daemon=True).start()
 M=subprocess.Popen(['python3','/home/claude/nube/test/llm.py']) if LLM else None; time.sleep(1)
-env={**os.environ,'NUBE_HOME':N+'/home','NUBE_PORT':'47812','NUBE_BRIDGE':'ws://127.0.0.1:8787/','NUBE_PAGE':'http://localhost:8096/','NUBE_TOOLS':json.dumps({'ffmpeg':'ffmpeg','ffprobe':'ffprobe','voice':'/tmp/ai/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8'}),**({'NUBE_LLM':'http://127.0.0.1:8077'} if LLM else {})}
+env={**os.environ,'NUBE_HOME':N+'/home','NUBE_PORT':'47812','NUBE_BRIDGE':'ws://127.0.0.1:8787/','NUBE_PAGE':'http://localhost:8096/','NUBE_TOOLS':json.dumps({'ffmpeg':'ffmpeg','ffprobe':'ffprobe','voice':'/tmp/ai/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8','mouth':'/tmp/ai'}),**({'NUBE_LLM':'http://127.0.0.1:8077'} if LLM else {})}
 P=subprocess.Popen(['node','panel.mjs','--callado','NUBETEST'],cwd=os.environ.get('NUBE_PC','/home/claude/nube/pc'),env=env,stdout=open('/tmp/nube12.log','w'),stderr=subprocess.STDOUT); time.sleep(3); bad=[]
 def ok(n,c,x=''): print('OK   ' if c else 'FALLO',n,x,flush=True); c or bad.append(n)
 try:
@@ -68,6 +68,8 @@ try:
         q=json.loads(urllib.request.urlopen('http://127.0.0.1:8077').read()); ok('escaneo con imagen',any(i['pics'] and 'documento' in i['t'] for i in q))
     print('    ',busca(m,'fotos de agosto de 2025')); 
     if not LLM: k=m.evaluate("talk.at(-1).list.map(i=>i.n)"); ok('fechas',k==['playa1.jpg'],k); print('    ',busca(m,'factura del taller')); ok('Word',m.evaluate("talk.at(-1).list.map(i=>i.n)")==['taller.docx'])
+    m.wait_for_timeout(2500); ok('contesta con voz',m.evaluate("player.src!==QUIET&&player.src.startsWith('blob:')&&player.duration>1&&player.currentTime>0&&!player.error"),m.evaluate("[player.duration,player.currentTime]")); open(N+'/v.mp3','wb').write(base64.b64decode(ask(m,{'op':'voz','text':'He encontrado tres fotos en la playa. ¿Es alguna de estas?'})['b'])); ok('callar',m.evaluate("(()=>{hush();return player.paused})()"))
+    m.click('text=Cambiar voz'); m.click('dialog >> text=David'); m.wait_for_timeout(1500); ok('cambiar voz',m.evaluate("mem.get('pcvoice')")=='david' and m.evaluate("!player.paused||player.ended")); m.screenshot(path=N+'/a8.png'); m.click('dialog >> text=Vale')
     n=m.locator('.it').count(); m.click('.micb'); e=time.time()
     while time.time()-e<30 and (m.locator('.it').count()<=n or m.locator('.dots').count()): m.wait_for_timeout(100)
     ok('hablando',len(m.locator('.me').last.inner_text())>12,m.locator('.me').last.inner_text()+f' ({time.time()-e:.1f} s)')

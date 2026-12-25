@@ -15,8 +15,13 @@ const PIECES = [
   { id: 'voz', name: 'Entender la voz', url: GH + 'k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2', size: 488140948, sha: '45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d', open: 'voz', want: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/tokens.txt' },
   { id: 'motor', name: 'El motor del asistente', url: GH + 'ggml-org/llama.cpp/releases/download/b12939/llama-b12939-bin-win-vulkan-x64.zip', size: 38115951, sha: 'c12b1deb323c3ec7158d6c16184fcd701b7da2ec5ad1c7d929c50931d3c14edf', open: 'motor', want: 'llama-server.exe' },
   { id: 'ojos', name: 'Los ojos del asistente', url: HF + 'mmproj-Qwen3VL-8B-Instruct-F16.gguf', file: 'ojos.gguf' },
-  { id: 'cabeza', name: 'La cabeza del asistente', url: HF + 'Qwen3VL-8B-Instruct-Q4_K_M.gguf', file: 'cabeza.gguf' }
+  { id: 'cabeza', name: 'La cabeza del asistente', url: HF + 'Qwen3VL-8B-Instruct-Q4_K_M.gguf', file: 'cabeza.gguf' },
+  // What is not needed to begin.
+  { id: 'boca', extra: true, name: 'Lo de contestar con voz', url: GH + 'rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip', size: 22477236, sha: 'f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea', open: 'habla', want: 'piper/piper.exe' },
+  { id: 'habla-m', extra: true, name: 'La voz para contestar', url: GH + 'k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_ES-sharvard-medium.tar.bz2', size: 80318184, sha: 'b30a7a83df0518f0ee1c7039506648cade99f1f9b498fc49ed2ced2e2536bb5a', open: 'habla', want: 'vits-piper-es_ES-sharvard-medium/tokens.txt' },
+  { id: 'habla-d', extra: true, name: 'Otra voz para contestar', url: GH + 'k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_ES-davefx-medium.tar.bz2', size: 67184952, sha: 'a3f6beb54a9cb893279f72978a22f807a4d9fc9c7848157b524d5cc7b7f58b22', open: 'habla', want: 'vits-piper-es_ES-davefx-medium/tokens.txt' }
 ];
+const VOICES = [{ id: 'elena', name: 'Elena', dir: 'vits-piper-es_ES-sharvard-medium', model: 'es_ES-sharvard-medium.onnx', who: 1 }, { id: 'carlos', name: 'Carlos', dir: 'vits-piper-es_ES-sharvard-medium', model: 'es_ES-sharvard-medium.onnx', who: 0 }, { id: 'david', name: 'David', dir: 'vits-piper-es_ES-davefx-medium', model: 'es_ES-davefx-medium.onnx', who: 0 }];
 const NEED = 9e9, win = process.platform === 'win32';
 
 export class Brain {
@@ -26,12 +31,13 @@ export class Brain {
 
   /** Everything it needs, one after another; what is already here is not fetched again. */
   async prepare() {
-    if (process.env.NUBE_TOOLS) { const t = JSON.parse(process.env.NUBE_TOOLS); this.tools = t; this.voice = t.voice; return; }
+    if (process.env.NUBE_TOOLS) { const t = JSON.parse(process.env.NUBE_TOOLS); this.tools = t; this.voice = t.voice; this.mouth = t.mouth; return; }
     await fsp.mkdir(this.dir, { recursive: true });
     for (let round = 0; ; round++) {
       try {
-        for (const p of PIECES) { await this.piece(p); this.settle(p); }
-        this.state = { step: '', done: 0, total: 0, bad: '' }; this.ready = true; this.say('El asistente ya está preparado'); return;
+        for (const p of PIECES.filter(x => !x.extra)) { await this.piece(p); this.settle(p); } const first = !this.ready; this.ready = true; if (first) this.say('El asistente ya está preparado');
+        for (const p of PIECES.filter(x => x.extra)) await this.piece(p); this.mouth = path.join(this.dir, 'habla');
+        this.state = { step: '', done: 0, total: 0, bad: '' }; return;
       } catch (e) { console.error('preparar', this.state.step, e.message); this.state.bad = e.room ? e.message : 'Se ha cortado la descarga. Lo intento otra vez.'; await new Promise(r => setTimeout(r, Math.min(600e3, 15e3 * 2 ** round))); }
     }
   }
@@ -94,6 +100,18 @@ export class Brain {
     const r = await this.think([{ role: 'user', content: [...pics.map(b => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b.toString('base64') } })), { type: 'text', text: ask }] }], schema, { max: 900 });
     const cut = (t, n = 600) => String(t || '').slice(0, n);
     return c.tipo === 'doc' ? { que: [r.clase, r.asunto, r.quien, r.fecha, r.palabras].map(x => cut(x)).filter(Boolean).join('. ') + (pics.length ? '. ' + cut(r.texto, 6000) : ''), gente: null } : { que: [r.escena, r.lugar, r.momento, r.cosas].map(x => cut(x)).filter(Boolean).join('. '), texto: cut(r.texto, 6000), gente: Math.max(0, Math.min(99, r.personas | 0)) };
+  }
+
+  // ---- speaking
+  get voices() { return this.mouth ? VOICES.filter(v => fs.existsSync(path.join(this.mouth, v.dir, 'tokens.txt'))).map(({ id, name }) => ({ id, name })) : []; }
+  async speak(text, id) {
+    const has = this.voices, v = VOICES.find(x => x.id === id && has.some(h => h.id === x.id)) || VOICES.find(x => has.some(h => h.id === x.id)); if (!v) throw new Error('sin voz para contestar'); const t0 = Date.now(), d = path.join(this.mouth, v.dir);
+    const model = path.join(d, v.model);
+    // The speaker is older than the label on these files, not than what is in them: a copy with the label it knows.
+    const mine = model.replace(/\.onnx$/, '.voz.onnx'); if (!fs.existsSync(mine)) { const x = await fsp.readFile(model); if (x[0] === 8 && x[1] === 9) x[1] = 8; await fsp.writeFile(mine + '.nuevo', x); await fsp.rename(mine + '.nuevo', mine); }
+    const tmp = path.join(os.tmpdir(), 'nube-' + crypto.randomBytes(6).toString('hex') + '.wav'); let wav;
+    try { await run(path.join(this.mouth, 'piper', win ? 'piper.exe' : 'piper'), ['--model', mine, '--config', model + '.json', '--speaker', String(v.who), '--sentence_silence', '0.25', '--output_file', tmp, '--quiet'], { input: Buffer.from(text.replace(/\s+/g, ' ') + '\n', 'utf8'), limit: 30e3 }); wav = await fsp.readFile(tmp); } finally { await fsp.rm(tmp, { force: true }); }
+    const b = await run(this.tools.ffmpeg, ['-v', 'error', '-f', 'wav', '-i', '-', '-af', 'loudnorm=I=-14:TP=-1.5', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '64k', '-f', 'mp3', '-'], { input: wav, limit: 20e3 }); this.stats.speak = Date.now() - t0; return b;
   }
 
   // ---- hearing
