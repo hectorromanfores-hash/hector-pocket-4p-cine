@@ -17,6 +17,8 @@ VERSION 1.4.2 (25 dic 2026)
     un ojo para ver la clave.
   - Avisa si un movil tiene una version antigua (no veria los mensajes).
   - Boton Inicio en "Solo la Pocket", y la clave de la Pocket ya copiada.
+  - Boton Grabar encima de la imagen de la Pocket. Con un toque graba.
+    Si no puede, la app dice por que.
   - Android no cambia: sigue siendo la 1.4.
 
 VERSION 1.4.1 (25 dic 2026)

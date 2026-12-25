@@ -233,6 +233,8 @@
     struct WallPocketTile: View {
         @ObservedObject var pocket: WallPocket
         var slot: Int
+        /// Puts an order that failed where the whole wall reads it.
+        var say: (String) -> Void
         @State private var welcome = false
         @State private var naming = false
         @State private var newName = ""
@@ -262,6 +264,11 @@
                     try? await Task.sleep(for: .seconds(2.5))
                     withAnimation { welcome = false }
                 }
+            }
+            .onChange(of: pocket.problem) { _, problem in
+                guard let problem else { return }
+                say(problem)
+                pocket.problem = nil
             }
             .clipped()
             .modifier(

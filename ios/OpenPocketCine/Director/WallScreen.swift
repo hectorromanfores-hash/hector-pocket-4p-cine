@@ -234,9 +234,9 @@
                     Text(notice).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
                         .padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.top, 60)
                         .onTapGesture { model.notice = nil }
-                        .task {
-                            try? await Task.sleep(for: .seconds(4))
-                            model.notice = nil
+                        .task(id: notice) {
+                            try? await Task.sleep(for: .seconds(7))
+                            if !Task.isCancelled { model.notice = nil }
                         }
                 }
             }
@@ -337,7 +337,7 @@
                             ForEach(places[(row * columns)..<min(count, (row + 1) * columns)]) { place in
                                 switch place {
                                 case .pocket(let slot):
-                                    if let pocket = model.pocket { WallPocketTile(pocket: pocket, slot: slot) }
+                                    if let pocket = model.pocket { WallPocketTile(pocket: pocket, slot: slot, say: { model.notice = $0 }) }
                                 case .source(let source):
                                     WallTile(source: source, large: model.big != nil) { model.big = source.id }
                                 }
