@@ -9,3 +9,6 @@ async function give(e, light, size, path) {
   const b = await new Promise(y => { const c = new MessageChannel(); c.port1.onmessage = x => y(x.data); page.postMessage({ q: 'trozo', path, light, at, len }, [c.port2]); setTimeout(() => y({}), 90000); }); if (!b.b) return new Response(null, { status: 504 });
   return new Response(b.b, { status: 206, headers: { 'Content-Type': light || !/\.mov$/i.test(path) ? 'video/mp4' : 'video/quicktime', 'Accept-Ranges': 'bytes', 'Content-Length': String(b.b.byteLength), 'Content-Range': `bytes ${at}-${at + b.b.byteLength - 1}/${size}`, 'Cache-Control': 'no-store' } });
 }
+
+self.addEventListener('push', e => { let m = {}; try { m = e.data.json(); } catch (x) { /* nothing to read */ } e.waitUntil(self.registration.showNotification(String(m.title || 'HRF Nube'), { body: String(m.body || 'Hay algo nuevo.'), icon: 'icono-192.png', badge: 'icono-192.png', tag: 'nube-' + (m.body || '') })); });
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : self.clients.openWindow('./'))); });
