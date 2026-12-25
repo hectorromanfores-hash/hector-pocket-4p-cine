@@ -10,6 +10,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@hyzyla/pdfium": "^3.0.1",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@tensorflow/tfjs-converter": "^4.22.0",
+    "@tensorflow/tfjs-core": "^4.22.0",
+    "@tensorflow/tfjs-layers": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
     "libheif-js": "^1.23.7",
     "node-datachannel": "^0.33.7",
     "pdfjs-dist": "^6.5.438",

@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { place } from './gente.mjs';
 
 const EXT = { foto: 'jpg jpeg png gif webp heic heif avif bmp tif tiff dng', video: 'mp4 mov m4v webm mkv avi mts m2ts 3gp mpg mpeg', doc: 'pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp pages numbers key', audio: 'mp3 m4a wav aac flac ogg opus' };
 const KIND = new Map(Object.entries(EXT).flatMap(([k, v]) => v.split(' ').map(e => [e, k])));
@@ -28,14 +29,17 @@ export function run(bin, args, { input, limit = 600e3, max = 64e6, signal } = {}
 }
 
 export class Eye {
-  constructor({ disk, home, cache, tools, brain, busy = async () => false }) {
-    Object.assign(this, { disk, tools, brain, busy }); this.mini = path.join(cache, 'mini'); this.light = path.join(cache, 'ligero'); this.off = false; this.bad = new Map(); this.now = '';
+  constructor({ disk, home, cache, tools, brain, faces = null, people = () => [], busy = async () => false }) {
+    Object.assign(this, { disk, tools, brain, faces, people, busy }); this.mini = path.join(cache, 'mini'); this.light = path.join(cache, 'ligero'); this.off = false; this.bad = new Map(); this.now = '';
     fs.mkdirSync(this.mini, { recursive: true }); fs.mkdirSync(this.light, { recursive: true });
     const db = this.db = new DatabaseSync(path.join(home, 'indice.db'));
     db.exec(`pragma journal_mode=wal; pragma synchronous=normal;
       create table if not exists cosas(id integer primary key, ruta text unique, nombre text, tipo text, peso integer, fecha integer, hecha integer, ancho integer, alto integer, dura real, lat real, lon real, aparato text, info integer default 0, mini integer default 0, ligero integer default 0, visto integer default 0, que text default '', texto text default '', gente integer);
       create index if not exists c_hecha on cosas(hecha); create virtual table if not exists busca using fts5(todo, tokenize='unicode61 remove_diacritics 2');`);
-    this.q = new Map();
+    // Since 1.3: where, who (only who asked for it), how many faces, what is said, and whether each was looked at.
+    const has = new Set(db.prepare('pragma table_info(cosas)').all().map(c => c.name)), add = (n, t) => { if (!has.has(n)) db.exec(`alter table cosas add column ${n} ${t}`); };
+    add('sitio', 'text'); add('caras', 'integer default 0'); add('quienes', "text default ''"); add('cuantas', 'integer'); add('oido', 'integer default 0'); add('dicho', "text default ''"); add('autor', "text default ''"); this.authors = new Map();
+    this.q = new Map(); if (!has.has('sitio')) for (const c of db.prepare('select id from cosas').all()) this.words(c.id);
   }
   p(sql) { let s = this.q.get(sql); if (!s) this.q.set(sql, s = this.db.prepare(sql)); return s; }
   get(id) { return this.p('select * from cosas where id=?').get(id); }
@@ -64,7 +68,7 @@ export class Eye {
         if (old && gone.has(old.id) && !this.at(r)) { gone.delete(old.id); this.p('update cosas set ruta=?, nombre=? where id=?').run(r, name, old.id); this.words(old.id); seen.delete(r); }
       }
       for (const c of gone.values()) this.forget(c.id);
-      for (const [r, x] of seen) { const i = this.p('insert into cosas(ruta,nombre,tipo,peso,fecha,hecha) values(?,?,?,?,?,?)').run(r, r.split('/').pop(), kindOf(r), x.s, x.t, x.t); this.words(Number(i.lastInsertRowid)); }
+      for (const [r, x] of seen) { const i = this.p('insert into cosas(ruta,nombre,tipo,peso,fecha,hecha) values(?,?,?,?,?,?)').run(r, r.split('/').pop(), kindOf(r), x.s, x.t, x.t); const by = this.authors.get(r); if (by) { this.p('update cosas set autor=? where ruta=?').run(by, r); this.authors.delete(r); } this.words(Number(i.lastInsertRowid)); }
       this.db.exec('commit');
     } catch (e) { this.db.exec('rollback'); throw e; }
   }
@@ -74,7 +78,7 @@ export class Eye {
   words(id) {
     const c = this.get(id); if (!c) return; const d = new Date(c.hecha), m = d.getMonth(), season = ['invierno', 'primavera', 'verano', 'otoño'][Math.floor(((m + 1) % 12) / 3)];
     const kind = { foto: 'foto imagen', video: 'vídeo', doc: 'documento papel archivo', audio: 'audio sonido' }[c.tipo] || '';
-    this.p('delete from busca where rowid=?').run(id); this.p('insert into busca(rowid,todo) values(?,?)').run(id, [c.ruta.replace(/[/_.-]/g, ' '), c.nombre, kind, MONTHS[m], d.getFullYear(), DAYS[d.getDay()], season, c.aparato, c.que, c.texto].filter(Boolean).join(' '));
+    this.p('delete from busca where rowid=?').run(id); this.p('insert into busca(rowid,todo) values(?,?)').run(id, [c.ruta.replace(/[/_.-]/g, ' '), c.nombre, kind, MONTHS[m], d.getFullYear(), DAYS[d.getDay()], season, c.aparato, /DJI|^FC\d|Osmo|Pocket/i.test(c.aparato + ' ' + c.nombre) ? (/Osmo|Pocket|OP4/i.test(c.aparato + ' ' + c.ruta) ? 'osmo pocket' : 'dron drone desde el aire') : '', c.sitio, c.que, c.texto, c.dicho].filter(Boolean).join(' '));
   }
 
   // ---- the work, one thing at a time: first what is seen in the lists, then the light copies, then the assistant's look
@@ -96,10 +100,13 @@ export class Eye {
       return true;
     };
     if (await work('info=0', 'Mirando', c => this.look(c))) return true;
-    if (await work("mini=0 and info=1 and tipo in ('foto','video')", 'Miniatura', c => this.shrink(c))) return true;
+    if (await work("mini=0 and info=1 and tipo in ('foto','video','doc')", 'Miniatura', c => this.shrink(c))) return true;
+    if (await work("sitio is null and info=1 and lat is not null", 'Sitio', c => this.set(c.id, { sitio: place(c.lat, c.lon) }))) return true;
     const quiet = !(await this.busy());
+    if (quiet && this.faces?.can && this.people().length && await work("caras=0 and mini=1 and tipo in ('foto','video')", 'Buscando caras', c => this.meet(c))) return true;
     if (quiet && await work("ligero=0 and info=1 and tipo='video'", 'Copia ligera', c => this.copy(c))) return true;
-    if (quiet && this.brain.can && await work("visto=0 and info=1 and (tipo='doc' or mini=1)", 'Aprendiendo', c => this.learn(c))) return true;
+    if (quiet && this.brain.can && await work("visto=0 and info=1 and mini>0", 'Aprendiendo', c => this.learn(c))) return true;
+    if (quiet && this.brain.voice && await work("oido=0 and info=1 and tipo='video'", 'Escuchando', c => this.listen(c))) return true;
     return false;
   }
   set(id, o) { const k = Object.keys(o); this.p(`update cosas set ${k.map(x => x + '=?').join(',')} where id=?`).run(...k.map(x => o[x] ?? null), id); this.words(id); }
@@ -107,6 +114,8 @@ export class Eye {
   async look(c) {
     const f = this.full(c), o = { info: 1 };
     if (c.tipo === 'foto') { const e = await exif(f); if (e.taken) o.hecha = e.taken; if (e.model) o.aparato = e.model; if (e.lat != null) { o.lat = e.lat; o.lon = e.lon; } }
+    // WhatsApp takes the date out of the photo, but on Android it leaves the day in the name.
+    if (c.tipo === 'foto' && !o.hecha) { const w = /(?:IMG|VID)-(20\d\d)(\d\d)(\d\d)-WA\d|WhatsApp \w+ (20\d\d)-(\d\d)-(\d\d)/i.exec(c.nombre), d = w && new Date(w[1] || w[4], (w[2] || w[5]) - 1, w[3] || w[6], 12).getTime(); if (d > 1.2e12 && d < Date.now() + 864e5) o.hecha = d; }
     if (c.tipo === 'video') {
       const j = JSON.parse(await run(this.tools.ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', f], { limit: 60e3 })), v = j.streams.find(s => s.codec_type === 'video'), t = { ...v?.tags, ...j.format.tags };
       const when = Date.parse(t['com.apple.quicktime.creationdate'] || t.creation_time || ''); if (when > 9e11) o.hecha = when;
@@ -118,11 +127,11 @@ export class Eye {
   }
   /** A small picture for the lists and a larger one for the assistant. */
   async shrink(c) {
+    if (c.tipo === 'doc') return this.sheet(c);
     let f = this.full(c), pre = [], input, turn = ''; const bin = this.tools.ffmpeg, S = n => `scale=${n}:${n}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
     const save = async (args, g, s) => { for (const [vf, to] of [[g, this.large(c.id)], [s, this.small(c.id)]]) { const b = plain(await run(bin, ['-v', 'error', '-y', ...args(vf), '-frames:v', '1', '-map_metadata', '-1', '-q:v', '4', '-f', 'mjpeg', '-'], { input, limit: 180e3 })); if (b.length < 200) throw new Error('sin imagen'); await fsp.writeFile(to, b); } };
     if (c.tipo === 'foto') {
-      if (/\.(heic|heif)$/i.test(c.nombre)) { const h = await heic(await fsp.readFile(f)); input = h.data; pre = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${h.w}x${h.h}`]; f = '-'; }
-      else { const o = (await exif(f)).turn; turn = { 3: 'hflip,vflip,', 6: 'transpose=1,', 8: 'transpose=2,', 2: 'hflip,', 4: 'vflip,', 5: 'transpose=0,', 7: 'transpose=3,' }[o] || ''; pre = ['-noautorotate']; }
+      ({ pre, input, turn, f } = await this.photo(c));
       await save(vf => [...pre, '-i', f, '-vf', turn + vf + ',format=yuvj420p'], S(1024), S(320));
     } else {
       const d = c.dura || 0, tone = await this.tone(f), at = x => ['-ss', String(Math.max(0, d * x).toFixed(2))];
@@ -132,6 +141,36 @@ export class Eye {
       await save(vf => (vf ? pic(vf) : four()), four ? '' : S(1024), S(320));
     }
     this.set(c.id, { mini: 1 });
+  }
+  /** How to read a photo the right way up, whatever its kind. */
+  async photo(c) {
+    const f = this.full(c); if (/\.(heic|heif)$/i.test(c.nombre)) { const h = await heic(await fsp.readFile(f)); return { input: h.data, pre: ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${h.w}x${h.h}`], f: '-', turn: '' }; }
+    const o = (await exif(f)).turn; return { f, pre: ['-noautorotate'], turn: { 3: 'hflip,vflip,', 6: 'transpose=1,', 8: 'transpose=2,', 2: 'hflip,', 4: 'vflip,', 5: 'transpose=0,', 7: 'transpose=3,' }[o] || '' };
+  }
+  /** The first page of a paper; of the kinds that cannot be drawn here, its first lines. */
+  async sheet(c) {
+    let b = null; if (/\.pdf$/i.test(c.nombre) && c.peso < 150e6) b = await firstPage(await fsp.readFile(this.full(c)));
+    if (!b) return this.set(c.id, { mini: 2 });
+    for (const [n, to] of [[1400, this.large(c.id)], [320, this.small(c.id)]]) { const j = await run(this.tools.ffmpeg, ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${b.w}x${b.h}`, '-i', '-', '-vf', `scale=${n}:${n}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p`, '-frames:v', '1', '-q:v', '4', '-f', 'mjpeg', '-'], { input: b.data, limit: 60e3 }); if (j.length < 200) throw new Error('sin imagen'); await fsp.writeFile(to, j); }
+    this.set(c.id, { mini: 1 });
+  }
+  /** Raw points, for the faces. */
+  async points(args, input) { const b = await run(this.tools.ffmpeg, ['-v', 'error', ...args, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'ppm', '-pix_fmt', 'rgb24', '-'], { input, limit: 120e3 }); const h = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(b.toString('latin1', 0, 60)); if (!h) throw new Error('sin imagen'); return { w: +h[1], h: +h[2], rgb: b.subarray(h[0].length).toString('base64') }; }
+  /** Which of the people who asked for it are in a photo or a video. Of anybody else, only how many there are. */
+  async meet(c) {
+    const people = this.people(), round = this.round || 0, size = 'scale=1600:1600:force_original_aspect_ratio=decrease:force_divisible_by=2', who = new Set(); let most = 0;
+    const see = async pics => { const r = await this.faces.who(pics, people); r.who.forEach(x => who.add(x)); most = Math.max(most, r.seen); };
+    if (c.tipo === 'foto') { const p = await this.photo(c); await see([await this.points([...p.pre, '-i', p.f, '-vf', p.turn + size], p.input)]); }
+    else { const f = this.full(c), tone = await this.tone(f), d = c.dura || 0, n = Math.max(1, Math.min(24, Math.round(d / 2))); for (let i = 0; i < n; i++) { if (this.off || round !== (this.round || 0)) return; await see([await this.points(['-ss', String((d * (i + 0.5) / n).toFixed(2)), '-i', f, '-map', '0:v:0', '-vf', tone + size])]); } }
+    if (round === (this.round || 0)) this.set(c.id, { caras: 1, quienes: who.size ? ',' + [...who].join(',') + ',' : '', cuantas: most });
+  }
+  /** Somebody came to be recognised, or no longer wants it. */
+  again(gone) { this.round = (this.round || 0) + 1; if (gone) for (const c of this.p('select id,quienes from cosas where quienes like ?').all(`%,${gone},%`)) this.p('update cosas set quienes=? where id=?').run(c.quienes.replace(`,${gone},`, ',').replace(/^,$/, ''), c.id); else this.p("update cosas set caras=0 where tipo in ('foto','video')").run(); for (const k of this.bad.keys()) if (String(k).includes('caras=0')) this.bad.delete(k); this.wake?.(); }
+  /** What is said in a video, a piece at a time so that somebody who asks can go first. */
+  async listen(c) {
+    const f = this.full(c), a = String(await run(this.tools.ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', f], { limit: 60e3 })).trim(); let t = '';
+    if (a) for (let at = 0; at < Math.min(c.dura || 0, 5400) && t.length < 20000; at += 24) { if (this.off) return; if (await this.busy()) { await wait(2000); return; } const s = await run(this.tools.ffmpeg, ['-v', 'error', '-ss', String(at), '-t', '25', '-i', f, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'], { limit: 120e3 }); if (s.length > 16000) t += ' ' + await this.brain.words(s); }
+    this.set(c.id, { oido: 1, dicho: t.trim().slice(0, 20000) });
   }
   async tone(f) {
     const t = String(await run(this.tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0', f], { limit: 60e3 }));
@@ -149,10 +188,10 @@ export class Eye {
     catch (e) { await fsp.rm(tmp, { force: true }); if (this.halt.signal.aborted) { await wait(2000); return; } throw e; } finally { clearInterval(watch); }
   }
   async learn(c) {
-    const t0 = Date.now(), r = await this.brain.describe(c, c.tipo === 'doc' ? null : await fsp.readFile(this.large(c.id))); if (!r) throw new Error('el asistente no responde');
+    const t0 = Date.now(), r = await this.brain.describe(c, c.tipo === 'doc' ? null : await fsp.readFile(this.large(c.id)), c.tipo === 'doc' && c.mini === 1 ? await fsp.readFile(this.large(c.id)).catch(() => null) : null); if (!r) throw new Error('el asistente no responde');
     this.set(c.id, { visto: 1, que: r.que, gente: r.gente, ...(c.tipo === 'doc' ? {} : { texto: r.texto }) }); (this.times ||= []).push(Date.now() - t0); this.times = this.times.slice(-50);
   }
-  progress() { const n = (w) => this.p(`select count(*) n from cosas where ${w}`).get().n; return { all: n("tipo in ('foto','video','doc')"), learnt: n('visto=1'), light: n("tipo='video' and ligero=0"), now: this.now }; }
+  progress() { const n = (w) => this.p(`select count(*) n from cosas where ${w}`).get().n; return { all: n("tipo in ('foto','video','doc')"), learnt: n('visto=1'), light: n("tipo='video' and ligero=0"), faces: this.people().length ? n("tipo in ('foto','video') and caras=0") : 0, heard: n("tipo='video' and oido=1 and dicho<>''"), placed: n("sitio<>''"), sheets: n("tipo='doc' and mini=1"), spoken: n("tipo='video' and oido=0"), now: this.now }; }
 }
 
 // ---- pictures
@@ -179,6 +218,12 @@ export async function exif(f) {
 }
 
 // ---- papers
+let pdfium = null;
+/** The first page of a PDF, drawn on white. */
+export async function firstPage(b) {
+  pdfium ||= import('@hyzyla/pdfium').then(m => m.PDFiumLibrary.init()); const lib = await pdfium; let d; try { d = await lib.loadDocument(b); } catch { return null; }
+  try { const p = d.getPage(0), z = p.getOriginalSize(), r = await p.render({ scale: Math.min(3, 1400 / Math.max(z.originalWidth, z.originalHeight)), render: 'bitmap' }); return { w: r.width, h: r.height, data: Buffer.from(r.data) }; } finally { d.destroy(); }
+}
 const xml = t => t.replace(/<(?:\/w:p|\/a:p|\/text:p|\/row|w:br|\/text:h)[^>]*>/g, '\n').replace(/<(?:\/c|w:tab|\/w:tc)[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
 const tidy = t => t.replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 /** The parts of a zipped document that hold its words. */

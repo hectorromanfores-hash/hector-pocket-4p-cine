@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 import { Hub, json, piece, mark, newKey, read } from './linea.mjs';
 import { Disk, Fail, clean } from './disco.mjs';
 import { Eye, kindOf } from './ojo.mjs';
-import { Finder } from './busca.mjs';
+import { Finder, whither } from './busca.mjs';
+import { Faces, far, place } from './gente.mjs';
 
 const scrypt = promisify(crypto.scrypt);
 const code = n => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % 32]).join(''); };
@@ -15,7 +16,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.2.4';
+export const VERSION = '1.3';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -34,9 +35,9 @@ export class Cloud {
     this.hub = new Hub({ bridge: this.bridge, room: this.data.room, key: this.data.key, take: (l, b) => this.take(l, b), left: l => this.left(l), changed: () => this.changed?.() });
     this.watch = setInterval(() => { this.tidy(); if (!this.disk && this.data.root) this.open(this.data.root).catch(() => {}); }, 30000);
   }
-  async stop() { clearInterval(this.watch); this.eye?.stop(); this.brain?.sleep(); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
+  async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
   save() { return this.saving = (this.saving || Promise.resolve()).then(async () => { const t = this.file + '.nuevo'; await fsp.writeFile(t, JSON.stringify(this.data, null, 1), { mode: 0o600 }); await fsp.rename(t, this.file); }); }
-  async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy }); this.finder = new Finder(this.eye, this.brain); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
+  async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy, faces: this.faces ||= new Faces(), people: () => this.known() }); this.finder = new Finder(this.eye, this.brain, () => this.data.users); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
   say(t) { this.log.unshift({ at: Date.now(), t }); this.log.length = Math.min(this.log.length, 200); this.changed?.(); }
   get link() { return `${PAGE}#${this.data.room}.${mark(this.hub.pub)}`; }
   user(id) { return this.data.users.find(u => u.id === id); }
@@ -106,7 +107,7 @@ export class Cloud {
     try { const k = crypto.createPublicKey({ key: Buffer.from(String(m.key), 'base64url'), format: 'der', type: 'spki' }); if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails.namedCurve !== 'prime256v1') throw 0; } catch { throw new Fail('Este aparato no lo permite.'); }
     d.face = { id: text(m.id, 400), key: String(m.key) }; await this.save();
   }
-  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, boss: u.role === 'dueño', finds: !!this.eye, hears: !!this.brain?.voice, voices: this.brain?.voices || [], v: VERSION, asks: u.role === 'dueño' ? this.asks() : undefined }; }
+  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, boss: u.role === 'dueño', finds: !!this.eye, faces: !!this.eye?.faces.can, known: !!u.marks, hears: !!this.brain?.voice, voices: this.brain?.voices || [], v: VERSION, low: u.role === 'dueño' && this.disk ? (r => (r && r.free < 20e9 ? r.free : 0))(this.room()) : 0, asks: u.role === 'dueño' ? this.asks() : undefined }; }
   async token(m, l) {
     const h = sha(m.token); for (const u of this.data.users) for (const d of u.devices) if (same(d.h, h)) {
       if (d.ok) {
@@ -128,10 +129,21 @@ export class Cloud {
     if (this.hub.lines.get(p.line.name) === p.line) p.line.send(json(yes ? { op: 'me', ...this.enter(p.line, u, d) } : { op: 'out', why: 'No te han aceptado en este aparato.' }));
     this.tell('dueño');
   }
-  async kick(id) { const u = this.user(id); if (!u) return; this.data.users = this.data.users.filter(x => x !== u); for (const [k, p] of this.pending) if (p.user === id) this.pending.delete(k); await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) { l.send(json({ op: 'out', why: 'Ya no tienes acceso.' })); this.left(l); l.state = {}; } this.say(`${u.name} ya no puede entrar. Sus archivos siguen aquí.`); }
+  /** The people who asked to be recognised. */
+  known() { return this.data.users.filter(u => u.marks?.length).map(u => ({ id: u.id, marks: u.marks })); }
+  async unmark(u) { if (!u.marks) return; delete u.marks; await this.save(); this.eye?.again(u.id); }
+  /** Three pictures just taken by the person with their own phone: what is kept is some numbers, never the picture. */
+  async mark(l, u, b, adult) {
+    if (!adult) throw new Fail('Solo para mayores de 18 años.'); if (!this.eye?.faces.can || !this.brain.tools.ffmpeg) throw new Fail('El PC todavía se está preparando para esto. Prueba en un rato.');
+    let r; try { r = await this.eye.faces.mark(await this.eye.points(['-f', 'mjpeg', '-i', '-', '-vf', 'scale=800:800:force_original_aspect_ratio=decrease:force_divisible_by=2'], b)); } catch (e) { console.error('cara', e.message); throw new Fail('No he podido mirar la foto. Prueba otra vez.'); }
+    if (!r.mark) throw new Fail(r.faces > 1 ? 'Sale más de una persona. Ponte tú solo.' : 'No te veo bien la cara. Acércate y busca más luz.');
+    const s = l.state.marks ||= []; if (s.length && Math.min(...s.map(x => far(x, r.mark))) > 0.55) { l.state.marks = null; throw new Fail('No parece la misma persona. Empezamos otra vez.'); }
+    s.push(r.mark); if (s.length < 3) return { left: 3 - s.length }; l.state.marks = null; u.marks = s; await this.save(); this.eye.again(); this.say(`${u.name} ha pedido que se le reconozca en las fotos`); return { left: 0, ...this.me(u) };
+  }
+  async kick(id) { const u = this.user(id); if (!u) return; await this.unmark(u); this.data.users = this.data.users.filter(x => x !== u); for (const x of this.data.users) if (x.calls) for (const k of Object.keys(x.calls)) if (x.calls[k] === id) delete x.calls[k]; for (const [k, p] of this.pending) if (p.user === id) this.pending.delete(k); await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) { l.send(json({ op: 'out', why: 'Ya no tienes acceso.' })); this.left(l); l.state = {}; } this.say(`${u.name} ya no puede entrar. Sus archivos siguen aquí.`); }
   async role(id, role) { const u = this.user(id); if (u && ['acceso', 'equipo', 'dueño'].includes(role)) { u.role = role; await this.save(); for (const l of this.hub.lines.values()) if (l.state.user === id) l.send(json({ op: 'me', ...this.me(u) })); this.changed?.(); } }
   tell(role) { for (const l of this.hub.lines.values()) { const u = this.user(l.state.user); if (u?.role === role) l.send(json({ op: 'asks', asks: this.asks() })); } this.changed?.(); }
-  people() { const on = new Set([...this.hub.lines.values()].map(l => l.state.user)); return this.data.users.map(u => ({ id: u.id, name: u.name, role: u.role, on: on.has(u.id), devices: u.devices.filter(d => d.ok).map(d => d.name) })); }
+  people() { const on = new Set([...this.hub.lines.values()].map(l => l.state.user)); return this.data.users.map(u => ({ id: u.id, name: u.name, role: u.role, known: !!u.marks, used: this.used(u), limit: u.limit || 0, on: on.has(u.id), devices: u.devices.filter(d => d.ok).map(d => d.name) })); }
   tidy() { const now = Date.now(); for (const [k, f] of this.fails) if (f.until < now && now - f.at > LOCK) this.fails.delete(k); for (const [k, p] of this.pending) if (now - p.at > 24 * 3600e3) this.pending.delete(k); for (const [k, p] of this.puts) if (now - p.put.moved > 10 * 60e3) { p.put.stop(); this.puts.delete(k); } this.stir(); }
   stir() { const on = this.puts.size > 0 || [...this.slow.values()].some(Boolean); if (on !== this.up) { this.up = on; this.awake(on); } }
 
@@ -158,13 +170,14 @@ export class Cloud {
       // The phone stays known: next time it only has to show who holds it.
       const d = u.devices.find(x => x.id === l.state.device); if (d) d.shut = true; for (const [k, p] of this.passes) if (p.device === l.state.device) this.passes.delete(k); await this.save(); this.left(l); l.state = {}; return { out: true }; }
     if (m.op === 'faceon') { await this.faceOn(m, l, u); return; }
-    if (['invite', 'answer', 'people', 'kick', 'role'].includes(m.op)) {
+    if (['invite', 'answer', 'people', 'kick', 'role', 'limit'].includes(m.op)) {
       if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');
       if (m.op === 'invite') return this.invite(m.role === 'acceso' ? 'acceso' : 'equipo', !!m.sure);
       if (m.op === 'answer') { await this.answer(m.id, !!m.yes); return { asks: this.asks() }; }
       if (m.op === 'kick') { if (m.id === u.id) throw new Fail('No puedes echarte a ti mismo.'); await this.kick(m.id); }
       if (m.op === 'role') { if (m.id === u.id || m.role === 'dueño') throw new Fail('Eso no se puede cambiar aquí.'); await this.role(m.id, m.role); }
-      return { people: this.people(), me: u.id };
+      if (m.op === 'limit') { const x = this.user(m.id), gb = Number(m.gb); if (!x || !(gb >= 0 && gb <= 20000)) throw new Fail('Ese límite no vale.'); if (gb) x.limit = Math.round(gb * 1e9); else delete x.limit; await this.save(); }
+      return { people: this.people(), me: u.id, disk: this.disk ? this.room() : null };
     }
     if (!this.disk) throw new Fail('El PC no encuentra el disco. ¿Está conectado?');
     // Everyone starts at the same top. The team sees there only its own folder and everybody's.
@@ -172,27 +185,45 @@ export class Cloud {
     if (team && first && first !== u.folder && first !== SHARED) throw new Fail('Esa carpeta no existe.');
     if (team && !first && m.op !== 'ls' && ['mkdir', 'put', 'ren', 'get'].includes(m.op)) throw new Fail('Entra antes en tu carpeta o en Compartida.');
     const tops = team ? [u.folder, SHARED] : null, eye = this.eye;
-    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida', 'voz'].includes(m.op)) {
+    if (['todo', 'mini', 'ver', 'pide', 'oye', 'dicho', 'olvida', 'voz', 'cara', 'sincara', 'donde', 'propon'].includes(m.op)) {
       if (!eye) throw new Fail('Falta actualizar HRF Nube en el PC.');
       const one = () => { const c = eye.at(p); if (!c || !this.finder.allowed(c, tops)) throw new Fail('Ese archivo ya no está.'); return c; };
       if (m.op === 'todo') {
         const w = Finder.mine(tops), k = ['foto', 'video', 'doc'].includes(m.kind) ? m.kind : 'foto', at = Number(m.before) || 9e15, id = Number(m.id) || 0;
         const l = eye.db.prepare(`select * from cosas where tipo=? and ${w.sql} and (hecha<? or (hecha=? and id<?)) order by hecha desc, id desc limit 121`).all(k, ...w.args, at, at, id), n = eye.db.prepare(`select count(*) n from cosas where tipo=? and ${w.sql}`).get(k, ...w.args).n;
-        return { list: this.finder.cards(l.slice(0, 120)), more: l.length > 120 ? { before: l[119].hecha, id: l[119].id } : null, total: n };
+        return { list: this.finder.cards(l.slice(0, 120), u.id), more: l.length > 120 ? { before: l[119].hecha, id: l[119].id } : null, total: n };
       }
-      if (m.op === 'mini') { const c = one(); if (!c.mini) return { wait: true }; const b = await fsp.readFile(eye.small(c.id)).catch(() => null); return b ? { b: b.toString('base64') } : { wait: true }; }
+      if (m.op === 'mini') { const c = one(); if (!c.mini) return { wait: true }; if (c.mini === 2) return { t: (c.texto || '').slice(0, 700) }; const b = await fsp.readFile(m.big ? eye.large(c.id) : eye.small(c.id)).catch(() => null); return b ? { b: b.toString('base64') } : { wait: true }; }
       if (m.op === 'ver') { const c = one(), s = c.ligero === 1 ? await fsp.stat(eye.lite(c.id)).catch(() => null) : null; return { size: c.peso, light: s ? s.size : 0, same: c.ligero === 2, secs: c.dura || 0, k: c.tipo, t: c.hecha }; }
       if (m.op === 'voz') { const t = text(m.text, 500); if (!t) return {}; // One after another, and only the last one asked for.
         const k = l.state.speech = (l.state.speech || 0) + 1, before = l.state.speaking; let free; l.state.speaking = new Promise(r => { free = r; }); await before; if (k !== l.state.speech) { free(); return {}; } try { return { b: (await this.brain.speak(t, m.voice)).toString('base64') }; } catch (e) { console.error('hablar', e.message); throw new Fail('No he podido decirlo en voz alta.'); } finally { free(); } }
       if (m.op === 'olvida') { this.finder.forget(l.state.device); return; }
-      if (m.op === 'oye') { if (!this.brain.voice) throw new Fail('El asistente todavía no entiende la voz. Escríbelo.'); const size = Number(m.size); if (!(size > 0 && size < 6e6)) throw new Fail('Es demasiado largo. Dilo más corto.'); const id = this.last = ((this.last || 0) % 4e9) + 1; l.state.voice = { id, b: Buffer.alloc(size), got: 0 }; return { id }; }
-      const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.finder.ask(k, tops, t); } finally { this.talking.delete(k); } };
+      if (m.op === 'sincara') { l.state.marks = null; await this.unmark(u); return this.me(u); }
+      if (m.op === 'cara' && m.id) { const v = l.state.voice; l.state.voice = null; if (!v || v.id !== m.id || v.got !== v.b.length) throw new Fail('No ha llegado bien. Prueba otra vez.'); return this.mark(l, u, v.b, m.adult === true); }
+      if (m.op === 'oye' || m.op === 'cara') { if (m.op === 'oye' && !this.brain.voice) throw new Fail('El asistente todavía no entiende la voz. Escríbelo.'); const size = Number(m.size); if (!(size > 0 && size < 6e6)) throw new Fail(m.op === 'cara' ? 'Esa foto no vale.' : 'Es demasiado largo. Dilo más corto.'); const id = this.last = ((this.last || 0) % 4e9) + 1; l.state.voice = { id, b: Buffer.alloc(size), got: 0 }; return { id }; }
+      if (m.op === 'donde') {
+        let t = text(m.text, 300); if (m.id) { const v = l.state.voice; l.state.voice = null; if (!v || v.id !== m.id || v.got !== v.b.length) throw new Fail('No te he oído bien. Prueba otra vez.'); try { t = await this.brain.hear(v.b); } catch (e) { console.error('oír', e.message); throw new Fail('No te he oído bien. Prueba otra vez.'); } }
+        if (m.just) return { heard: t }; return { heard: t, ...(whither(t, await this.folders(tops), u.folder) || { path: '', make: '' }) };
+      }
+      if (m.op === 'propon') {
+        // Where things of that same day (and place) already are; if nowhere, a name for a new folder.
+        const at = Number(m.when), la = Number(m.lat), lo = Number(m.lon), here = m.lat != null && Number.isFinite(la) && Number.isFinite(lo) ? place(la, lo).split(', ')[0] : ''; if (!(at > 9e11 && at < Date.now() + 864e5)) return {};
+        const d = new Date(at), from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), w = Finder.mine(tops), n = new Map(), own = new RegExp('^(' + this.data.users.map(x => x.folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(/(iPhone|iPad|Dron|Osmo|Android|Fotos|Otros))?$');
+        for (const c of eye.db.prepare(`select ruta, sitio from cosas where hecha>=? and hecha<? and ${w.sql}`).all(from, from + 864e5, ...w.args)) { const f = c.ruta.split('/').slice(0, -1).join('/'); if (!f || f === SHARED || own.test(f) || (here && c.sitio && !c.sitio.startsWith(here))) continue; n.set(f, (n.get(f) || 0) + 1); }
+        const best = [...n].sort((a, b) => b[1] - a[1])[0]; if (best) return { path: best[0], n: best[1] };
+        return { path: u.folder, make: `${here ? here.split(' Castell')[0] + ', ' : ''}${d.getDate()} de ${d.toLocaleDateString('es', { month: 'long' })} de ${d.getFullYear()}` };
+      }
+      const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.finder.ask(k, tops, t, u.id, u.calls || {}, async (w, id) => { (u.calls ||= {})[w] = id; await this.save(); }); } finally { this.talking.delete(k); } };
       if (m.op === 'dicho') { const v = l.state.voice; l.state.voice = null; if (!v || v.id !== m.id || v.got !== v.b.length) throw new Fail('No te he oído bien. Prueba otra vez.'); let t = ''; try { t = await this.brain.hear(v.b); } catch (e) { console.error('oír', e.message); throw new Fail('No te he oído bien. Prueba otra vez.'); } return { heard: t, ...(await turn(t)) }; }
       return turn(m.text);
     }
     if (['move', 'del', 'trash', 'back', 'purge'].includes(m.op)) {
-      if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');
-      const list = Array.isArray(m.paths) ? m.paths.slice(0, 2000).map(x => String(x).split('/').filter(Boolean).join('/')) : [], ids = Array.isArray(m.ids) ? m.ids.slice(0, 5000) : [];
+      const list = Array.isArray(m.paths) ? m.paths.slice(0, 2000).map(x => String(x).split('/').filter(Boolean).join('/')) : [];
+      // Each one may throw away what is in their own folder and, in everybody's, the files that they sent themselves.
+      const sent = x => { if (!x.startsWith(SHARED + '/')) return false; const c = eye?.at(x); return c ? c.autor === u.id : (this.fresh || []).findLast(y => y.path === x)?.by === u.id; };
+      const mine = m.op === 'del' && list.length && list.every(x => (x.startsWith(u.folder + '/') || sent(x)) && !x.split('/').some(y => y === '..' || y === '.'));
+      if (u.role !== 'dueño' && !mine) throw new Fail(m.op === 'del' ? 'Solo puedes borrar lo de tu carpeta y lo que hayas subido tú.' : 'Eso solo lo puede hacer el dueño.');
+      const ids = Array.isArray(m.ids) ? m.ids.slice(0, 5000) : [];
       for (const x of list) if (!x || this.fixed(x)) throw new Fail(`«${x || 'Nube'}» no se puede borrar ni mover: la usa la app.`);
       // One that fails does not stop the others: what was done and what was not is said at the end.
       const each = async (a, f) => { let n = 0, no = ''; for (const x of a) try { await f(x); n++; } catch (e) { if (!(e instanceof Fail)) console.error(m.op, e.message); no ||= e instanceof Fail ? e.message : 'El PC tiene abierto alguno de esos archivos. Ciérralo y prueba otra vez.'; } return { n, bad: no }; };
@@ -204,7 +235,8 @@ export class Cloud {
       return m.op === 'move' || m.op === 'del' ? out : { ...out, trash: await this.disk.binned(), free: await this.disk.free() };
     }
     switch (m.op) {
-      case 'ls': { const list = await this.disk.list(base, p); for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
+      case 'cabe': return this.fits(u);
+      case 'ls': { const list = await this.disk.list(base, p); for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; if (c.autor === u.id) i.w = 1; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
       case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
       case 'ren': {
         if (this.fixed(p)) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
@@ -212,12 +244,14 @@ export class Cloud {
       }
       case 'put': {
         if (!l.straight && m.size > BY_BRIDGE) throw new Fail('Es muy grande para esta conexión. Prueba desde un wifi de casa: allí va directo.');
+        const room = this.fits(u); if (m.size > room.left && !this.told?.has(u.id)) { (this.told ||= new Set()).add(u.id); setTimeout(() => this.told.delete(u.id), 3600e3); this.say(`A ${u.name} no le cabe lo que quiere guardar (${room.why === 'limite' ? 'ha llegado a su límite' : 'el disco está lleno'})`); this.notify('HRF Nube', room.why === 'limite' ? `${u.name} ha llegado a su límite de espacio.` : 'El disco de la nube está casi lleno.'); }
+        if (m.size > room.left) throw new Fail(room.why === 'limite' ? 'No cabe: has llegado a tu límite de espacio. Pide más al dueño.' : 'No cabe en el disco del PC.');
         const put = await this.disk.put(base, p, { name: m.name, size: m.size, time: Number(m.time) || 0, make: Array.isArray(m.make) ? m.make : [] });
         if (put.done) return { done: true, name: put.name };
-        const id = this.last = ((this.last || 0) % 4e9) + 1; this.puts.set(id, { put, line: l, user: u.name }); this.stir(); this.changed?.(); return { id, from: put.from };
+        const id = this.last = ((this.last || 0) % 4e9) + 1; this.puts.set(id, { put, line: l, user: u.name, by: u.id }); this.stir(); this.changed?.(); return { id, from: put.from };
       }
       case 'sum': { const x = this.mine(l, m.id); try { return { sure: await x.put.check(m.at, m.len, String(m.hash)) }; } catch (e) { await x.put.stop(); this.puts.delete(m.id); throw e; } }
-      case 'end': { const x = this.mine(l, m.id), name = await x.put.end(); this.puts.delete(m.id); this.stir(); this.say(`${u.name} ha guardado «${name}»`); eye?.poke(); return { name }; }
+      case 'end': { const x = this.mine(l, m.id), name = await x.put.end(), rel = path.relative(this.disk.real, path.join(x.put.dir || path.dirname(x.put.final || ''), name)).split(path.sep).join('/'); eye?.authors.set(rel, u.id); (this.fresh ||= []).push({ by: u.id, path: rel, size: x.put.size }); this.fresh = this.fresh.slice(-300); this.puts.delete(m.id); this.stir(); this.say(`${u.name} ha guardado «${name}»`); eye?.poke(); return { name }; }
       case 'stop': { const x = this.puts.get(m.id); if (x?.line === l) { await x.put.stop(); this.puts.delete(m.id); this.stir(); } return; }
       case 'get': {
         let light = null; if (m.light) { const c = eye?.at(p); if (!c || !this.finder.allowed(c, tops) || c.ligero !== 1) throw new Fail('La copia ligera aún no está.'); light = eye.lite(c.id); }
@@ -226,6 +260,19 @@ export class Cloud {
       case 'quit': { const g = l.state.gets?.get(m.id); if (g) { g.off = true; g.wake?.(); } return; }
     }
     throw new Fail('Actualiza HRF Nube.');
+  }
+  /** What somebody takes up: their own folder and what they have put in everybody's. */
+  used(u) {
+    let n = 0; if (this.eye) { const own = u.folder.replace(/[\\%_]/g, '\\$&') + '/%'; n = this.eye.p("select coalesce(sum(peso),0) n from cosas where ruta like ? escape '\\' or (autor=? and ruta like ? escape '\\')").get(own, u.id, SHARED + '/%').n; }
+    for (const x of this.puts.values()) if (x.by === u.id) n += x.put.size; for (const x of this.fresh ||= []) if (x.by === u.id && !this.eye?.at(x.path)) n += x.size; return n;
+  }
+  room() { try { const s = fs.statfsSync(this.disk.real); return { free: Number(s.bavail) * Number(s.bsize), all: Number(s.blocks) * Number(s.bsize) }; } catch { return null; } }
+  /** What still fits for this person: their limit, or what the disk has. */
+  fits(u) { const d = this.room(), disk = d ? Math.max(0, d.free - 2e9) : Infinity, own = u.limit ? Math.max(0, u.limit - this.used(u)) : Infinity; return { left: Math.min(disk, own), why: own < disk ? 'limite' : 'disco', limit: u.limit || 0 }; }
+  /** Every folder that this person may see. */
+  async folders(tops) {
+    const out = [], walk = async (d, rel, deep) => { if (out.length > 3000 || deep > 8) return; for (const e of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) if (e.isDirectory() && !/^[.~]/.test(e.name)) { const r = rel ? rel + '/' + e.name : e.name; if (!rel && tops && !tops.includes(r)) continue; out.push(r); await walk(path.join(d, e.name), r, deep + 1); } };
+    await walk(this.disk.real, '', 0); return out;
   }
   /** The top folders that the app itself needs: everybody's and each person's. */
   fixed(p) { const k = p.toLowerCase(); return k === SHARED.toLowerCase() || this.data.users.some(x => x.folder.toLowerCase() === k); }

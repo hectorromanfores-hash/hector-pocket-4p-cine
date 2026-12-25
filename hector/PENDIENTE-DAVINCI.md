@@ -71,3 +71,5 @@
 - 16:07 no se oía la respuesta en el iPhone: en 1.2.2 la voz la hace el PC con Piper (Elena, Carlos, David) y el móvil la reproduce. Enviada 16:15. Él está fuera de casa; no puede tocar el PC.
 - 16:18 «enséñame un vídeo, no me acuerdo de la fecha» y «todas las fotos o vídeos» decían que no había nada: en 1.2.3 sin pistas lo enseña todo y nunca queda vacío. Enviada.
 - 16:27 HRF Nube 1.2.4: afinado el texto con el que entiende las frases.
+- 16:32 HRF Nube 1.3 AUTORIZADA («La 2 y de la 3 ver la primera página»): buscar por sitio (GPS), por lo que se dice en los vídeos, por personas (cada una se apunta ELLA MISMA con su cámara, mayores de edad, se borra cuando quiera; no guardar datos de caras de nadie más), primera página de documentos. Propuesto y NO elegido: límite de espacio, avisos, copia de seguridad, enlace que caduca, subir carpeta.
+- 17:10 1.4 AUTORIZADA: organizar al soltar muchas cosas: grupos por días seguidos/sitio/documentos, propone carpeta existente (también de otros en Compartida, con quién la subió) o nueva, tic por grupo, «Organízalo»/«Todo junto».

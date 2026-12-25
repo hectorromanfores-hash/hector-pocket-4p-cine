@@ -1,0 +1,5 @@
+set -e; cd /home/claude/nube/pc; O=${1:-/tmp/w/programa}; mkdir -p $O/caras
+B="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url); import { fileURLToPath as __f } from 'node:url'; import { dirname as __d } from 'node:path'; const __filename = __f(import.meta.url), __dirname = __d(__filename);"
+npx --yes esbuild caras.mjs --bundle --minify --platform=node --format=esm --outfile=$O/caras/caras.mjs --log-level=error --banner:js="$B"
+npx --yes esbuild panel.mjs --bundle --platform=node --format=esm --outfile=$O/panel.mjs --external:pdfjs-dist --external:libheif-js --external:sherpa-onnx-node --external:@hyzyla/pdfium --log-level=error --banner:js="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);"
+M=node_modules/@vladmandic/face-api/model; cp $M/ssd_mobilenetv1* $M/face_landmark_68_model* $M/face_recognition_model* node_modules/@tensorflow/tfjs-backend-wasm/dist/tfjs-backend-wasm{,-simd}.wasm $O/caras/; cp sitios.csv $O/
