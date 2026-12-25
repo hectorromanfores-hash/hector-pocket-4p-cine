@@ -471,7 +471,7 @@
                             ForEach(camera.resolutions) { Text($0.rawValue).tag($0) }
                         }
                         Picker("Imágenes por segundo", selection: pick(\.fps)) {
-                            ForEach(camera.rates, id: \.self) { Text("\($0)").tag($0) }
+                            ForEach(camera.rates, id: \.self) { Text(verbatim: "\($0)").tag($0) }
                         }
                         Picker("Color", selection: pick(\.color)) {
                             ForEach(camera.colors) { Text($0.rawValue).tag($0) }
@@ -490,16 +490,16 @@
                         if !camera.isoStops.isEmpty {
                             Picker("ISO", selection: Binding(get: { camera.iso }, set: { camera.setExposure(iso: $0, shutter: camera.shutter) })) {
                                 Text("Automático").tag(Int?.none)
-                                ForEach(camera.isoStops, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+                                ForEach(camera.isoStops, id: \.self) { Text(verbatim: "\($0)").tag(Int?.some($0)) }
                             }
                             Picker("Obturación", selection: Binding(get: { camera.shutter }, set: { camera.setExposure(iso: camera.iso, shutter: $0) })) {
                                 Text("Automática").tag(Int?.none)
-                                ForEach(camera.shutterStops, id: \.self) { Text("1/\($0)").tag(Int?.some($0)) }
+                                ForEach(camera.shutterStops, id: \.self) { Text(verbatim: "1/\($0)").tag(Int?.some($0)) }
                             }
                         }
                         Picker("Blancos", selection: Binding(get: { camera.kelvin }, set: { camera.setWhite($0) })) {
                             Text("Automático").tag(Int?.none)
-                            ForEach(PhoneCameraEngine.kelvins, id: \.self) { Text("\($0) K").tag(Int?.some($0)) }
+                            ForEach(PhoneCameraEngine.kelvins, id: \.self) { Text(verbatim: "\($0) K").tag(Int?.some($0)) }
                         }
                         Toggle("Cuadrícula", isOn: $grid)
                     }

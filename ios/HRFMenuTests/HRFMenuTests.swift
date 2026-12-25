@@ -67,6 +67,7 @@ final class HRFMenuTests: XCTestCase {
         shot("grupo-entrar")
         app.staticTexts["Un dron"].tap()
         XCTAssertTrue(app.staticTexts["Esperando al dron…"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["rtmp://172.20.10.1:1935/live/dron"].exists)
         Thread.sleep(forTimeInterval: 6)
         shot("grupo-dron")
         app.buttons["Inicio"].tap()

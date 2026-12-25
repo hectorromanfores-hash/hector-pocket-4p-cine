@@ -590,7 +590,7 @@
                     }
                     Text("2. En DJI Fly: ··· → Transmisión → directo → RTMP.")
                     Text("3. Escribe esta dirección:")
-                    Text(WallDrone.address.map { "rtmp://\($0):\(WallDrone.port)/\(WallDrone.path(source.drone))" } ?? "Este aparato no está en ningún wifi")
+                    Text(verbatim: WallDrone.address.map { "rtmp://\($0):\(WallDrone.port)/\(WallDrone.path(source.drone))" } ?? "Este aparato no está en ningún wifi")
                         .font(.body.monospaced().bold()).foregroundStyle(PhoneStyle.amber).textSelection(.enabled)
                     Text("4. 720P, Fluido, e inicia la retransmisión.")
                 }
