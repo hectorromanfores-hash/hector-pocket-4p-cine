@@ -42,23 +42,26 @@
         }
     }
 
-    /// The Pocket's own monitor, with the way back while there is no picture yet.
+    /// The Pocket's own monitor, with the way back. A phone gives its whole screen to the picture.
     private struct PocketOnly: View {
         var leave: () -> Void
+        private let roomy = UIDevice.current.userInterfaceIdiom == .pad
 
         var body: some View {
             VStack(spacing: 0) {
                 AppRoot(makeModel: { PocketApp.model })
-                if PocketApp.model.shell.monitor == nil {
+                if roomy || PocketApp.model.shell.monitor == nil {
                     Button {
                         PocketApp.model.disconnect()
                         leave()
                     } label: {
-                        Label("Inicio", systemImage: "house.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
+                        Label("Inicio", systemImage: "house.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.white)
+                    .disabled(PocketApp.model.control.isRecording == true)
+                    .opacity(PocketApp.model.control.isRecording == true ? 0.35 : 1)
                 }
             }
             .background(Color.black.ignoresSafeArea())
