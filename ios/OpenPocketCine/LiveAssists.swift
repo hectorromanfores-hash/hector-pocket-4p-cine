@@ -53,7 +53,8 @@ enum OperatorPrefs {
             recordConfirmation: "OpenPocketCine.RecordConfirmation", haptics: "OpenPocketCine.HapticsEnabled",
             cacheOriginals: "OpenPocketCine.CacheFullResolution",
             remoteShutter: "OpenPocketCine.RemoteShutter"),
-        defaults: .init(remoteShutter: false))
+        // One press records, as on the camera itself.
+        defaults: .init(recordConfirmation: false, remoteShutter: false))
     static let motion = MonitorMotionPreferences.camera(storage: .standard, prefix: "OpenPocketCine")
     static let sharing = MonitorSharingPreferences.camera(storage: .standard, prefix: "OpenPocketCine")
     private static let toolUsage = MonitorToolUsagePreferences(

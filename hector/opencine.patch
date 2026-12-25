@@ -1,3 +1,16 @@
+diff --git a/Sources/OpenCineAppKit/MonitorCaptureButton.swift b/Sources/OpenCineAppKit/MonitorCaptureButton.swift
+index 9efd2a4..6be1785 100644
+--- a/Sources/OpenCineAppKit/MonitorCaptureButton.swift
++++ b/Sources/OpenCineAppKit/MonitorCaptureButton.swift
+@@ -67,7 +67,7 @@
+             MonitorRecordLamp(diameter: diameter, recording: recording, photo: photo)
+                 .contentShape(Circle())
+                 .gesture(
+-                    LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
++                    LongPressGesture(minimumDuration: 1.2).exclusively(before: TapGesture())
+                         .onEnded { gesture in
+                             switch gesture {
+                             case .first: perform(policy.holdAction)
 diff --git a/Sources/OpenCineApple/SharedWiFiPath.swift b/Sources/OpenCineApple/SharedWiFiPath.swift
 index a998d45..2feca7e 100644
 --- a/Sources/OpenCineApple/SharedWiFiPath.swift

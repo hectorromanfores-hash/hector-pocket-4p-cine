@@ -25,6 +25,8 @@
         @Published private(set) var networks: [String] = []
         @Published private(set) var searching = false
         @Published private(set) var searchProblem: String?
+        /// What went wrong with the last order, for the wall to say.
+        @Published var problem: String?
         private var search: Task<Void, Never>?
         private var running = false
         /// The cameras of last time come back by themselves, once.
@@ -154,13 +156,35 @@
 
         func open(_ slot: Int) { if session.coordinator.openLiveView(slot: slot) { live = Slot(id: slot) } }
 
-        func record(_ on: Bool) {
-            Task {
-                for slot in slots where (session.tiles[slot].recordingActive == true) != on {
-                    let context = session.coordinator.recordContext(slot: slot)
-                    guard context.canConfirm, context.stopping != on else { continue }
-                    await session.coordinator.record(context.plan, together: false)
-                }
+        /// Every Pocket, or one. A camera that does not obey says so: a button that does nothing
+        /// and keeps quiet is the worst thing on a shoot.
+        func record(_ on: Bool, only: Int? = nil) {
+            for slot in only.map({ [$0] }) ?? slots where (session.tiles[slot].recordingActive == true) != on {
+                Task { await record(on, slot: slot) }
+            }
+        }
+
+        private func record(_ on: Bool, slot: Int) async {
+            var context = session.coordinator.recordContext(slot: slot)
+            // Busy for a moment (just connected, another order on its way): wait instead of dropping it.
+            for _ in 0..<8 where !context.canConfirm {
+                try? await Task.sleep(for: .milliseconds(400))
+                context = session.coordinator.recordContext(slot: slot)
+            }
+            guard slots.contains(slot), (session.tiles[slot].recordingActive == true) != on else { return }
+            let who = name(slot)
+            guard context.canConfirm, context.stopping != on else {
+                problem = "\(who) no graba: " + (context.refusal ?? "está ocupada. Prueba otra vez.")
+                return
+            }
+            await session.coordinator.record(context.plan, together: false)
+            for _ in 0..<10 where (session.tiles[slot].recordingActive == true) != on {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            if (session.tiles[slot].recordingActive == true) != on {
+                problem = on
+                    ? "\(who) no ha empezado a grabar. Mira en su pantalla si tiene tarjeta, espacio y está en modo vídeo."
+                    : "\(who) no ha parado. Páralo en la propia cámara."
             }
         }
 
@@ -246,6 +270,20 @@
                     warnings: pocket.warnings(slot)))
             .contentShape(Rectangle())
             .onTapGesture { pocket.open(slot) }
+            .overlay(alignment: .bottom) {
+                if tile.hasPicture {
+                    let on = tile.recordingActive == true
+                    Button { pocket.record(!on, only: slot) } label: {
+                        Label(on ? "Parar" : "Grabar", systemImage: on ? "stop.fill" : "record.circle")
+                            .font(.headline).foregroundStyle(.white)
+                            .padding(.horizontal, 16).frame(height: 40)
+                            .background(on ? Color.red : Color.black.opacity(0.65), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(on ? "Parar \(pocket.name(slot))" : "Grabar con \(pocket.name(slot))")
+                    .padding(6)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 Menu {
                     Button("Cambiar el nombre", systemImage: "pencil") {
