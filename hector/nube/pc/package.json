@@ -10,7 +10,10 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "libheif-js": "^1.23.7",
     "node-datachannel": "^0.33.7",
+    "pdfjs-dist": "^6.5.438",
+    "sherpa-onnx-node": "^2.0.4",
     "ws": "^8.23.4"
   }
 }

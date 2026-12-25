@@ -18,6 +18,8 @@ function draw() {
       el('div', { class: 'row' }, el('button', { onclick: () => invite('equipo', true) }, 'Añadir a alguien que está aquí'), el('button', { class: 'dim', onclick: () => invite('equipo', false) }, 'Mandar un enlace'))));
     out.push(el('section', {}, el('h2', {}, 'La carpeta'), el('p', {}, `${s.root} · quedan ${size(s.free)}`), el('div', { class: 'row' }, el('button', { class: 'dim', onclick: () => api('folder') }, 'Abrir la carpeta')),
       el('label', {}, el('input', { type: 'checkbox', checked: s.auto, onchange: e => api('auto', { on: e.target.checked }) }), ' Abrir sola al encender el PC')));
+    const b = s.brain || {}; out.push(el('section', {}, el('h2', {}, 'El asistente'), el('p', {}, b.bad || (b.step ? `Preparándose: ${b.step}` : b.ready ? 'Preparado. Se le habla desde el móvil, en «Buscar».' : 'Empezando…')), b.step && b.total && el('progress', { max: b.total, value: b.done }), b.step && b.total && el('small', {}, `${size(b.done)} de ${size(b.total)}. Solo la primera vez.`),
+      b.ready && b.all > 0 && el('small', {}, b.learnt < b.all ? `Ha mirado ${b.learnt} de ${b.all}. ${b.why ? b.why + ': sigue después.' : 'Lo hace solo, poco a poco.'}` : 'Ya conoce todo lo que hay.'), b.light > 0 && el('small', {}, `Copias ligeras de vídeo por hacer: ${b.light}`)));
     if (s.log.length) out.push(el('section', {}, el('h2', {}, 'Lo último'), ...s.log.map(l => el('p', { class: 'log' }, el('small', {}, new Date(l.at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })), ' ', l.t))));
   }
   out.push(el('button', { class: 'link', onclick: () => confirm('¿Cerrar HRF Nube? Nadie podrá entrar hasta que la abras.') && api('quit') }, `Cerrar HRF Nube ${s.version}`)); $('#work').replaceChildren(...out);

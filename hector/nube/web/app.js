@@ -78,29 +78,54 @@ async function heard(what, m) {
 function arrived(r) {
   if (r.pass) pass = r.pass;
   if (r.in) { const back = state === 'in' && seen; me = { ...me, ...r }; asked = r.asks || asked; state = 'in'; line.direct(); status(); goOn(); if (!back || seen === 'files') open(back ? cur : ''); else if (seen === 'people') people(); return; }
-  state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r);
+  talk = []; minis.clear(); state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r);
   mem.set('token', null); me = null; pass = undefined; form(!!link.code && !mem.get('name'));
 }
 function status() { const s = $('#way'); s.textContent = !line || !line.ready ? 'Sin conexión' : line.straight() ? 'Directo' : 'Conectado'; s.className = line && line.ready ? 'ok' : ''; }
 
 // ---- folders
 const join = (a, b) => a ? a + '/' + b : b;
-async function open(path) { if (path !== cur) pick = null; cur = path; seen = 'files'; files(true); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path) return; items = r.list; files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
+let show_ = '', many = 240, all = null;      // '' everything · foto · video · doc
+const KINDS = [['', 'Todo'], ['foto', 'Fotos'], ['video', 'Vídeos'], ['doc', 'Documentos']], kind = i => i.k || (pic(i.n) ? 'foto' : vid(i.n) ? 'video' : /\.(pdf|docx?|odt|rtf|txt|xlsx?|pptx?|csv)$/i.test(i.n) ? 'doc' : 'otro');
+async function open(path) { if (path !== cur) { pick = null; show_ = ''; } many = 240; cur = path; all = null; seen = 'files'; files(true); if (!path && show_) return whole(); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path || all) return; items = r.list.map(i => ({ ...i, p: join(path, i.n) })); files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
+/** From the first page, the same buttons bring everything that this person has, wherever it is. */
+async function whole(more) {
+  const k = show_; if (!more) { all = { total: 0, more: null }; files(true); } try { const r = await line.ask({ op: 'todo', kind: k, ...(more || {}) }); if (show_ !== k || cur) return; items = more ? items.concat(r.list) : r.list; all = { total: r.total, more: r.more }; many = 1e9; files(); } catch (e) { if (e.no) note(why(e), true); }
+}
+const filter = k => { show_ = k; pick = null; many = 240; if (!cur) { if (k) return whole(); return open(''); } files(); };
+const dayOf = t => { const d = new Date(t), n = new Date(), z = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), g = Math.round((z(n) - z(d)) / 864e5); return !t ? 'Sin fecha' : g === 0 ? 'Hoy' : g === 1 ? 'Ayer' : d.toLocaleDateString('es', { day: 'numeric', month: 'long', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) }); };
+const clock = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 function files(loading) {
   if (seen !== 'files' || !me) return; if (loading) items = [];
-  const parts = cur.split('/').filter(Boolean);
-  const crumbs = el('nav', {}, el('button', { onclick: () => open('') }, 'Nube'), ...parts.flatMap((p, i) => [el('span', {}, '›'), el('button', { onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
-  const boss = me.boss, on = i => pick && pick.has(i.n);
-  const rows = items.map(i => el('button', { class: 'item' + (on(i) ? ' sel' : ''), 'aria-pressed': pick ? String(!!on(i)) : null, onclick: () => pick ? (on(i) ? pick.delete(i.n) : pick.add(i.n), files()) : i.d ? open(join(cur, i.n)) : show(i) }, pick && el('em', {}, on(i) ? '✓' : ''), el('i', { class: i.d ? 'dir' : pic(i.n) ? 'img' : vid(i.n) ? 'vid' : 'doc' }), el('span', {}, el('b', {}, i.n), i.d ? !cur && el('small', {}, i.n === me.home ? 'Tu carpeta' : i.n === 'Compartida' ? 'De todos' : '') : el('small', {}, size(i.s)))));
+  const parts = cur.split('/').filter(Boolean), boss = me.boss, top = !cur;
+  const crumbs = el('nav', {}, el('button', { onclick: () => { show_ = ''; open(''); } }, 'Nube'), ...parts.flatMap((p, i) => [el('span', {}, '›'), el('button', { onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
+  const list = show_ && !all ? items.filter(i => !i.d && kind(i) === show_) : items, dirs = list.filter(i => i.d), rest = list.filter(i => !i.d); if (!all) rest.sort((a, b) => (b.t || 0) - (a.t || 0));
+  const on = i => pick && pick.has(i.p), tap = i => () => pick ? (on(i) ? pick.delete(i.p) : pick.add(i.p), files()) : i.d ? open(i.p) : show(i), mark = i => pick && el('em', {}, on(i) ? '✓' : ''), press = i => (pick ? String(!!on(i)) : null);
+  const row = i => el('button', { class: 'item' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), onclick: tap(i) }, mark(i), el('i', { class: i.d ? 'dir' : { foto: 'img', video: 'vid' }[kind(i)] || 'doc' }), el('span', {}, el('b', {}, i.n), el('small', {}, i.d ? (top ? (i.n === me.home ? 'Tu carpeta' : i.n === 'Compartida' ? 'De todos' : '') : '') : size(i.s) + (all ? ' · ' + i.p.split('/').slice(0, -1).join(' › ') : ''))));
+  const tile = i => el('button', { class: 'tile' + (on(i) ? ' sel' : ''), 'aria-pressed': press(i), 'aria-label': i.n, onclick: tap(i) }, mini(i), mark(i), kind(i) === 'video' && el('small', {}, i.l ? clock(i.l) : '▶'));
+  const groups = []; for (const i of rest.slice(0, many)) { const d = dayOf(i.t); if (!groups.length || groups.at(-1).d !== d) groups.push({ d, l: [] }); groups.at(-1).l.push(i); }
+  const media = i => me.finds && /foto|video/.test(kind(i)), body = groups.flatMap(g => { const m = g.l.filter(media), o = g.l.filter(i => !media(i)); return [el('h3', {}, g.d), m.length ? el('div', { class: 'grid' }, ...m.map(tile)) : null, o.length ? el('div', { class: 'list' }, ...o.map(row)) : null]; }).filter(Boolean);
+  const more = all ? all.more : rest.length > many;
   page(
     ...asked.map(a => el('div', { class: 'ask' }, el('span', {}, el('b', {}, a.name), ' quiere entrar desde ' + a.device), el('button', { class: 'yes', onclick: () => say(a, true) }, 'Aceptar'), el('button', { onclick: () => say(a, false) }, 'No'))),
     canFace && me.face === false && !mem.get('noface') && el('div', { class: 'ask blue' }, el('span', {}, '¿Entrar con ', el('b', {}, FACE), ' la próxima vez?'), el('button', { class: 'yes', onclick: faceOn }, 'Sí'), el('button', { onclick: () => { mem.set('noface', '1'); files(); } }, 'No')),
     el('header', { class: 'bar' }, crumbs, me.role === 'dueño' && el('button', { class: 'chip', onclick: people }, 'Personas')),
+    me.finds && !pick && el('button', { class: 'find', onclick: finder }, el('i', { class: 'mic' }), 'Buscar hablando o escribiendo'),
     pick ? el('div', { class: 'three' }, el('button', { class: 'big', disabled: !pick.size, onclick: () => mover([...pick]) }, 'Mover'), el('button', { class: 'big red', disabled: !pick.size, onclick: () => del([...pick]) }, 'Borrar'), el('button', { class: 'big dim', disabled: pick.size !== 1, onclick: () => rename1([...pick][0]) }, 'Nombre')) : el('div', { class: 'two' }, big(cur ? 'Guardar aquí' : 'Guardar en mi carpeta', () => $('#pick').click()), big('Nueva carpeta', () => cur || me.role !== 'equipo' ? fresh() : note('Entra antes en tu carpeta o en Compartida.'), 'dim')),
-    boss && items.length ? el('div', { class: 'bar' }, el('span', { class: 'soft' }, pick ? (pick.size === 1 ? '1 elegido' : pick.size + ' elegidos') : ''), el('span', {}, pick && el('button', { class: 'chip', onclick: () => { pick = pick.size === items.length ? new Set() : new Set(items.map(i => i.n)); files(); } }, 'Todo'), ' ', el('button', { class: 'chip', onclick: () => { pick = pick ? null : new Set(); files(); } }, pick ? 'Hecho' : 'Elegir'))) : null,
+    el('div', { class: 'tabs', role: 'group', 'aria-label': 'Qué ver' }, ...KINDS.map(([k, t]) => el('button', { 'aria-pressed': String(show_ === k), disabled: !!(!cur && k && !me.finds), onclick: () => filter(k) }, t))),
+    boss && list.length ? el('div', { class: 'bar' }, el('span', { class: 'soft' }, pick ? (pick.size === 1 ? '1 elegido' : pick.size + ' elegidos') : all ? `${all.total} en todas tus carpetas` : ''), el('span', {}, pick && el('button', { class: 'chip', onclick: () => { pick = pick.size === list.length ? new Set() : new Set(list.map(i => i.p)); files(); } }, 'Todo'), ' ', el('button', { class: 'chip', onclick: () => { pick = pick ? null : new Set(); files(); } }, pick ? 'Hecho' : 'Elegir'))) : all ? el('p', { class: 'soft' }, `${all.total} en todas tus carpetas`) : null,
     !pick && cur && cur !== me.home && cur !== 'Compartida' && el('button', { class: 'link', onclick: rename }, 'Cambiar el nombre de esta carpeta'),
-    loading ? el('div', { class: 'spin' }) : rows.length ? el('div', { class: 'list' }, ...rows) : el('p', { class: 'soft mid' }, 'Todavía no hay nada aquí.'),
+    loading ? el('div', { class: 'spin' }) : list.length ? el('div', { class: 'days' }, dirs.length ? el('div', { class: 'list' }, ...dirs.map(row)) : null, ...body) : el('p', { class: 'soft mid' }, show_ ? 'No hay nada de esto aquí.' : 'Todavía no hay nada aquí.'),
+    more && el('button', { class: 'big dim', onclick: () => all ? whole(all.more) : (many += 240, files()) }, 'Ver más'),
     el('button', { class: 'link', onclick: leave }, `Salir (${me.name})`));
+}
+// Small pictures come only when they are about to be seen, four at a time, and are kept while the app is open.
+const minis = new Map(), queue = []; let coming = 0;
+const eyes = 'IntersectionObserver' in window ? new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) { eyes.unobserve(e.target); queue.push(e.target); bring(); } }), { rootMargin: '300px' }) : null;
+function mini(i) { const m = el('img', { alt: '', class: kind(i) === 'video' ? 'v' : '' }); m.key = i.p + '|' + i.s + '|' + (i.t || ''); m.path = i.p; if (minis.has(m.key)) m.src = minis.get(m.key); else if (eyes) eyes.observe(m); return m; }
+async function bring() {
+  while (coming < 4 && queue.length) { const m = queue.pop(); if (!m.isConnected || m.src) continue; if (minis.has(m.key)) { m.src = minis.get(m.key); continue; }
+    coming++; line.ask({ op: 'mini', path: m.path }).then(r => { if (r.b) { if (minis.size > 1500) minis.delete(minis.keys().next().value); minis.set(m.key, 'data:image/jpeg;base64,' + r.b); m.src = minis.get(m.key); } else if ((m.again = (m.again || 0) + 1) < 8) setTimeout(() => { if (m.isConnected) { queue.push(m); bring(); } }, 4000 * m.again); }, () => {}).finally(() => { coming--; bring(); }); }
 }
 function askName(title, value, ok) { const i = el('input', { value, maxlength: 80 }), d = el('dialog', {}, el('form', { method: 'dialog', onsubmit: () => { if (i.value.trim()) ok(i.value.trim()); } }, el('h2', {}, title), i, el('div', { class: 'two' }, el('button', { type: 'button', class: 'big dim', onclick: () => d.close() }, 'Cancelar'), el('button', { class: 'big' }, 'Guardar')))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); i.select(); }
 const fresh = () => askName('Nueva carpeta', '', async n => { try { const r = await line.ask({ op: 'mkdir', path: cur, name: n }); open(join(cur, r.name)); } catch (e) { note(why(e), true); } });
@@ -108,22 +133,22 @@ const rename = () => { const p = cur.split('/'), old = p.pop(); askName('Cambiar
 // ---- only the owner: moving, deleting, the bin
 const told = (r, word) => r.bad ? note((r.n ? `${word}: ${r.n}. ` : '') + r.bad, true) : note(`${word}: ${r.n === 1 ? '1 cosa' : r.n + ' cosas'}.`);
 async function del(names) {
-  if (!confirm(`¿Borrar ${names.length === 1 ? `«${names[0]}»` : names.length + ' cosas'}? Va a la papelera y lo podrás recuperar.`)) return;
-  try { told(await line.ask({ op: 'del', paths: names.map(n => join(cur, n)) }, undefined, 120000), 'En la papelera'); } catch (e) { note(why(e), true); } pick = null; open(cur);
+  if (!confirm(`¿Borrar ${names.length === 1 ? `«${names[0].split('/').pop()}»` : names.length + ' cosas'}? Va a la papelera y lo podrás recuperar.`)) return; const back = cur, k = show_;
+  try { told(await line.ask({ op: 'del', paths: names }, undefined, 120000), 'En la papelera'); } catch (e) { note(why(e), true); } pick = null; cur = back; show_ = k; open(cur);
 }
-function rename1(old) {
-  const i = items.find(x => x.n === old), dot = i.d ? -1 : old.lastIndexOf('.'), ext = dot > 0 ? old.slice(dot) : '';
-  askName('Cambiar el nombre', ext ? old.slice(0, dot) : old, async n => { try { await line.ask({ op: 'ren', path: join(cur, old), name: n + ext }); pick = null; } catch (e) { note(why(e), true); } open(cur); });
+function rename1(from) {
+  const i = items.find(x => x.p === from), old = i.n, dot = i.d ? -1 : old.lastIndexOf('.'), ext = dot > 0 ? old.slice(dot) : '';
+  askName('Cambiar el nombre', ext ? old.slice(0, dot) : old, async n => { try { await line.ask({ op: 'ren', path: from, name: n + ext }); pick = null; } catch (e) { note(why(e), true); } open(cur); });
 }
 function mover(names) {
   const from = cur, list = el('div', { class: 'list' }), at = el('b', {}), ok = el('button', { class: 'big' }, 'Mover aquí'); let to = '';
-  const d = el('dialog', {}, el('h2', {}, names.length === 1 ? `Mover «${names[0]}» a…` : `Mover ${names.length} cosas a…`), at, list, el('button', { class: 'link', onclick: () => askName('Nueva carpeta', '', async n => { try { const r = await line.ask({ op: 'mkdir', path: to, name: n }); go(join(to, r.name)); } catch (e) { note(why(e), true); } }) }, 'Nueva carpeta aquí'), el('div', { class: 'two' }, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cancelar'), ok));
+  const d = el('dialog', {}, el('h2', {}, names.length === 1 ? `Mover «${names[0].split('/').pop()}» a…` : `Mover ${names.length} cosas a…`), at, list, el('button', { class: 'link', onclick: () => askName('Nueva carpeta', '', async n => { try { const r = await line.ask({ op: 'mkdir', path: to, name: n }); go(join(to, r.name)); } catch (e) { note(why(e), true); } }) }, 'Nueva carpeta aquí'), el('div', { class: 'two' }, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cancelar'), ok));
   const go = async p => {
-    to = p; at.textContent = p ? 'Nube › ' + p.split('/').join(' › ') : 'Nube'; ok.disabled = p === from; let r; try { r = await line.ask({ op: 'ls', path: p }); } catch (e) { d.close(); return note(why(e), true); } if (to !== p) return;
-    const dirs = r.list.filter(i => i.d && !(p === from && names.includes(i.n)));
+    to = p; at.textContent = p ? 'Nube › ' + p.split('/').join(' › ') : 'Nube'; ok.disabled = !all && p === from; let r; try { r = await line.ask({ op: 'ls', path: p }); } catch (e) { d.close(); return note(why(e), true); } if (to !== p) return;
+    const dirs = r.list.filter(i => i.d && !names.includes(join(p, i.n)));
     list.replaceChildren(...[p && el('button', { class: 'item', onclick: () => go(p.split('/').slice(0, -1).join('/')) }, el('span', {}, '‹ Subir')), ...dirs.map(i => el('button', { class: 'item', onclick: () => go(join(p, i.n)) }, el('i', { class: 'dir' }), el('span', {}, el('b', {}, i.n)))), !dirs.length && el('p', { class: 'soft' }, 'No hay carpetas dentro.')].filter(Boolean));
   };
-  ok.onclick = async () => { ok.disabled = true; try { told(await line.ask({ op: 'move', paths: names.map(n => join(from, n)), path: to }, undefined, 120000), 'Movido'); } catch (e) { note(why(e), true); } d.close(); pick = null; open(from); };
+  ok.onclick = async () => { ok.disabled = true; try { told(await line.ask({ op: 'move', paths: names, path: to }, undefined, 120000), 'Movido'); } catch (e) { note(why(e), true); } d.close(); pick = null; open(from); };
   d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); go('');
 }
 async function trash(act) {
@@ -172,20 +197,82 @@ function fetchFile(i, path, progress, sink) {
       if (!r.size) end();
     }, no); });
 }
-async function show(i) {
-  const path = join(cur, i.n), bar = el('progress', { max: 1, value: 0 }), body = el('div', { class: 'view' }, bar, el('p', {}, 'Trayendo ' + size(i.s) + '…')), foot = el('div', { class: 'two' }), d = el('dialog', { class: 'full' }, el('h2', {}, i.n), body, foot);
-  const tick = f => { bar.value = f; }; let url = '', over = false; const close = el('button', { class: 'big dim', onclick: () => d.close() }, 'Cerrar'); foot.append(close);
-  d.addEventListener('close', () => { over = true; tick.cancel && tick.cancel(); if (url) URL.revokeObjectURL(url); d.remove(); }); document.body.append(d); d.showModal();
-  try {
-    if (i.s > 6e8) {
-      if (!window.showSaveFilePicker) throw { no: 'Pesa demasiado para traerlo a este aparato. Ábrelo en un ordenador con Chrome.' };
-      body.replaceChildren(el('p', {}, 'Pesa ' + size(i.s) + '. Elige dónde guardarlo.')); const b = el('button', { class: 'big', onclick: async () => { try { const h = await showSaveFilePicker({ suggestedName: i.n }), w = await h.createWritable(); b.remove(); body.replaceChildren(bar); await fetchFile(i, path, tick, x => w.write(x)); await w.close(); body.replaceChildren(el('p', {}, 'Guardado.')); } catch (e) { if (e.name !== 'AbortError' && !e.stop) body.replaceChildren(el('p', { class: 'bad' }, why(e))); } } }, 'Guardar'); foot.prepend(b); return;
-    }
-    const blob = await fetchFile(i, path, tick); if (over) return; url = URL.createObjectURL(blob);
-    body.replaceChildren(pic(i.n) ? el('img', { src: url, alt: i.n, onerror: () => body.replaceChildren(el('p', {}, 'Este aparato no puede enseñarla, pero sí guardarla.')) }) : vid(i.n) ? el('video', { src: url, controls: true, playsinline: true }) : el('p', {}, 'Listo para guardar.'));
-    foot.prepend(el('button', { class: 'big', onclick: async () => { const f = new File([blob], i.n, { type: blob.type }); if ((apple || android) && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { /* closed */ } } else { const a = el('a', { href: url, download: i.n }); a.click(); } } }, 'Guardar en este ' + (device.startsWith('m') ? 'móvil' : device)));
-  } catch (e) { if (!over && !e.stop) body.replaceChildren(el('p', { class: 'bad' }, why(e))); }
+/** A piece of a file, for a video that is being watched. */
+function part(path, light, at, len) {
+  const way = line.best(); return new Promise((yes, no) => line.ask({ op: 'get', path, light, at, len }, way).then(r => {
+    const out = new Uint8Array(r.end - r.from); let got = 0; const t = setTimeout(() => end({ cut: true }), 40000), end = e => { clearTimeout(t); line.takers.delete(r.id); e ? (line.tell({ op: 'quit', id: r.id }, way), no(e)) : yes(out); };
+    line.takers.set(r.id, (b, o) => { if (!b || o !== r.from + got) return end({ cut: true }); out.set(b, got); got += b.length; if (got >= out.length) end(); }); if (!out.length) end();
+  }, no));
 }
+let tube = null; if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { tube = navigator.serviceWorker; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', async e => { const m = e.data || {}, port = e.ports[0]; if (!port || m.q !== 'trozo') return; for (let n = 0; ; n++) try { const b = await part(m.path, m.light, m.at, m.len); return port.postMessage({ b: b.buffer }, [b.buffer]); } catch (x) { if (x.no || n > 5) return port.postMessage({ no: true }); await new Promise(r => setTimeout(r, 1500)); } }); }
+async function show(i) {
+  const path = i.p || join(cur, i.n), k = kind(i), bar = el('progress', { max: 1, value: 0 }), body = el('div', { class: 'view' }, el('div', { class: 'spin' })), foot = el('div', { class: 'acts' }), d = el('dialog', { class: 'full' }, el('h2', {}, i.n), body, foot, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cerrar')), info = el('small', { class: 'soft' }, i.t ? `${new Date(i.t).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })} · ` : '', path.split('/').slice(0, -1).join(' › '));
+  const tick = f => { bar.value = f; }; let url = '', over = false, blob = null; const here = device.startsWith('m') ? 'móvil' : device;
+  const stop = () => { const v = body.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } if (url) URL.revokeObjectURL(url); url = ''; };
+  d.addEventListener('close', () => { over = true; tick.cancel && tick.cancel(); stop(); d.remove(); }); d.insertBefore(info, foot); document.body.append(d); d.showModal();
+  const say = t => { if (!over) body.replaceChildren(el('p', { class: 'bad' }, t)); }, fail = e => { if (!over && !e.stop) say(why(e)); };
+  const whole = async () => { if (blob) return blob; if (i.s > 6e8) throw { no: 'Pesa demasiado para traerlo a este aparato. Guárdalo desde un ordenador con Chrome.' }; body.replaceChildren(bar, el('p', {}, 'Trayendo ' + size(i.s) + '…')); return blob = await fetchFile(i, path, tick); };
+  const give = async b => { const f = new File([b], i.n, { type: b.type }); if ((apple || android) && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; body.replaceChildren(el('p', {}, 'Ya está aquí.'), el('button', { class: 'big', onclick: () => give(b) }, 'Guardar ahora')); return; } } const u = URL.createObjectURL(b); el('a', { href: u, download: i.n }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const keep = el('button', { class: 'big', onclick: async () => {
+    try { if (i.s > 6e8 && window.showSaveFilePicker) { const h = await showSaveFilePicker({ suggestedName: i.n }), w = await h.createWritable(); stop(); body.replaceChildren(bar); await fetchFile(i, path, tick, x => w.write(x)); await w.close(); if (!over) body.replaceChildren(el('p', {}, 'Guardado.')); return; }
+      if (k === 'video') stop(); const b = await whole(); if (over) return; if (k === 'video') body.replaceChildren(el('p', {}, 'Listo para guardar.')); await give(b); } catch (e) { if (e.name !== 'AbortError') fail(e); }
+  } }, `Guardar ${k === 'video' ? 'original ' : ''}en este ${here}${k === 'video' ? ` (${size(i.s)})` : ''}`);
+  if (k !== 'video') { try { const b = await whole(); if (over) return; url = URL.createObjectURL(b); body.replaceChildren(k === 'foto' ? el('img', { src: url, alt: i.n, onerror: async () => { let r = null; try { r = await line.ask({ op: 'mini', path }); } catch (e) { /* no small one */ } if (!over) body.replaceChildren(...(r && r.b ? [el('img', { src: 'data:image/jpeg;base64,' + r.b, alt: i.n })] : []), el('p', { class: 'soft' }, 'Este aparato no puede enseñarla entera, pero sí guardarla.')); } }) : /\.pdf$/i.test(i.n) && !apple && !android ? el('p', {}, el('a', { href: url, target: '_blank', class: 'big' }, 'Abrir el PDF')) : el('p', {}, 'Listo. Guárdalo o ábrelo con otra app.')); foot.append(el('button', { class: 'big', onclick: () => give(b) }, `${k === 'doc' && (apple || android) ? 'Abrir o guardar' : 'Guardar en este ' + here}`)); } catch (e) { fail(e); } return; }
+  let v = { light: 0 }; if (me.finds) try { v = await line.ask({ op: 'ver', path }); } catch (e) { return fail(e); } if (over) return;
+  const fast = el('button', { class: 'chip', onclick: () => play(true) }, 'Ver rápido'), real = el('button', { class: 'chip', onclick: () => play(false) }, `Ver original (${size(i.s)})`), press = l => { fast.setAttribute('aria-pressed', String(l)); real.setAttribute('aria-pressed', String(!l)); };
+  const play = light => {
+    const old = body.querySelector('video'), at = old ? old.currentTime : 0; stop(); press(light);
+    const film = src => { const m = el('video', { src, controls: true, playsinline: true, autoplay: true }); if (at) m.addEventListener('loadedmetadata', () => { m.currentTime = at; }, { once: true }); return m; };
+    const load = async () => { try { if (light) { body.replaceChildren(bar, el('p', {}, 'Cargando…')); const b = await part2(path, v.light, tick); if (over) return; url = URL.createObjectURL(b); } else { const b = await whole(); if (over) return; url = URL.createObjectURL(b); } const m = film(url); m.addEventListener('error', no); body.replaceChildren(m); } catch (e) { fail(e); } };
+    const no = () => { if (!over) say(light ? 'No se puede ver en este aparato. Prueba a guardarlo.' : 'Este aparato no puede con el original. Prueba «Ver rápido» o guárdalo.'); };
+    if (!tube || !tube.controller || !me.finds) return load();
+    const m = film(`v/${light ? 'l' : 'o'}/${light ? v.light : i.s}/${encodeURIComponent(path)}`); let ok = false; m.addEventListener('loadeddata', () => { ok = true; }); m.addEventListener('error', () => { if (!over && !ok && m.isConnected) (light || i.s < 6e8 ? load() : no()); }, { once: true }); body.replaceChildren(m);
+  };
+  if (v.light) foot.append(fast, real); else foot.append(real, me.finds && !v.same ? el('small', { class: 'soft' }, 'La versión rápida se está preparando.') : ''); foot.append(keep); play(!!v.light);
+}
+async function part2(path, total, tick) { const out = []; for (let at = 0; at < total;) { const b = await part(path, true, at, 4e6); out.push(b); at += b.length; tick(at / total); } return new Blob(out, { type: 'video/mp4' }); }
+
+// ---- the assistant: speaking or writing
+let talk = [], rec = null, mute = mem.get('mute') === '1', voices = [];
+const speech = window.speechSynthesis; if (speech) { const v = () => { voices = speech.getVoices().filter(x => /^es/i.test(x.lang)).sort((a, b) => /ES/.test(b.lang) - /ES/.test(a.lang)); }; v(); speech.addEventListener?.('voiceschanged', v); }
+function aloud(t) { if (mute || !speech || !t) return; speech.cancel(); const u = new SpeechSynthesisUtterance(t), v = voices.find(x => x.voiceURI === mem.get('voice')) || voices[0]; u.lang = v ? v.lang : 'es-ES'; if (v) u.voice = v; aloud.u = u; speech.speak(u); }
+function finder() {
+  seen = 'find'; const list = el('div', { class: 'talk', 'aria-live': 'polite' }), i = el('input', { placeholder: 'Escribe lo que buscas', enterkeyhint: 'search', autocomplete: 'off' });
+  const go = t => { t = t.trim(); if (t) { i.value = ''; turn({ op: 'pide', text: t }, t); } }, mic = el('button', { type: 'button', class: 'micb', 'aria-label': 'Hablar', onclick: () => (rec ? rec.done() : listen()) }, el('i', { class: 'mic' }));
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => { hush(); open(cur); } }, '‹ Volver')), el('span', {}, speech && el('button', { class: 'chip', id: 'mute', onclick: () => { mute = !mute; mem.set('mute', mute ? '1' : null); hush(); $('#mute').textContent = mute ? 'Voz: no' : 'Voz: sí'; } }, mute ? 'Voz: no' : 'Voz: sí'), ' ', speech && voices.length > 1 && el('button', { class: 'chip', onclick: pickVoice }, 'Cambiar voz'), ' ', el('button', { class: 'chip', onclick: () => { hush(); talk = []; line.ask({ op: 'olvida' }).catch(() => {}); finder(); } }, 'Empezar'))), list,
+    el('form', { class: 'say', onsubmit: e => { e.preventDefault(); unlock(); go(i.value); } }, i, me.hears && navigator.mediaDevices && window.MediaRecorder && mic, el('button', { class: 'big' }, 'Buscar')));
+  finder.go = go; chat();
+}
+const hush = () => { if (speech) speech.cancel(); if (rec) rec.drop(); };
+/** Some phones only let an app speak if its first words come from a touch. */
+const unlock = () => { if (speech && !mute && !unlock.ok) { unlock.ok = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speech.speak(u); } };
+function chat() {
+  const b = $('.talk'); if (!b) return; const last = talk.length - 1;
+  b.replaceChildren(...(talk.length ? [] : [el('p', { class: 'soft' }, 'Prueba: «una foto en la playa del verano pasado», «los vídeos de ayer» o «una instancia para el ayuntamiento».')]), ...talk.flatMap((m, n) => m.u !== undefined ? [el('p', { class: 'me' }, m.u || '…')] : [el('p', { class: 'it' + (m.bad ? ' bad' : '') }, m.busy ? el('span', { class: 'dots' }, 'Buscando…') : m.say),
+    m.list && m.list.length ? el('div', { class: 'grid' }, ...m.list.filter(i => i.k !== 'doc').map((i, x) => el('button', { class: 'tile', 'aria-label': i.n, onclick: () => { hush(); show(i); } }, mini(i), i.k === 'video' && el('small', {}, clock(i.l))))) : null,
+    m.list && m.list.some(i => i.k === 'doc') ? el('div', { class: 'list' }, ...m.list.filter(i => i.k === 'doc').map(i => el('button', { class: 'item', onclick: () => { hush(); show(i); } }, el('i', { class: 'doc' }), el('span', {}, el('b', {}, i.n), el('small', {}, `${dayOf(i.t)}${i.q ? ' · ' + i.q : ''}`))))) : null,
+    m.total > (m.list || []).length ? el('small', { class: 'soft' }, `Enseño ${m.list.length} de ${m.total}. Con otra pista quedarán menos.`) : null, m.learning > 0 && n === last ? el('small', { class: 'soft' }, `El PC aún no ha mirado ${m.learning === 1 ? '1 archivo' : m.learning + ' archivos'}: esos solo los encuentro por nombre y fecha.`) : null,
+    n === last && m.chips && m.chips.length ? el('div', { class: 'chips' }, ...m.chips.map(c => el('button', { class: 'chip', onclick: () => { unlock(); finder.go(c); } }, c))) : null]).filter(Boolean)); const f = b.lastElementChild; if (f && talk.length) f.scrollIntoView({ block: 'end', behavior: 'smooth' });
+}
+async function turn(o, said, sound) {
+  if (turn.on) return; turn.on = true; hush(); const me_ = { u: said }, it = { busy: true }; talk.push(me_, it); if (talk.length > 40) talk = talk.slice(-40); chat();
+  try {
+    let r; if (sound) { const way = line.best(), a = await line.ask({ op: 'oye', size: sound.length }, way); for (let n = 0; n < sound.length; n += 60000) await line.piece(a.id, n, sound.subarray(n, n + 60000), way); r = await line.ask({ op: 'dicho', id: a.id }, way, 120000); me_.u = r.heard || 'No se ha oído nada'; } else r = await line.ask(o, undefined, 120000);
+    Object.assign(it, { busy: false, say: r.say, list: r.list, chips: r.chips, total: r.total || 0, learning: r.learning || 0 }); if (seen === 'find') { chat(); aloud(r.say); if (r.open && r.list[0]) show(r.list[0]); }
+  } catch (e) { Object.assign(it, { busy: false, bad: true, say: why(e) }); chat(); } turn.on = false;
+}
+/** Listens until the person stops speaking, or touches again. */
+async function listen() {
+  unlock(); if (speech) speech.cancel(); if (turn.on) return; let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { return note(e.name === 'NotAllowedError' ? 'No tengo permiso para el micrófono. Actívalo en los ajustes del ' + device + ', o usa el micro del teclado.' : 'No puedo usar el micrófono. Prueba con el del teclado.', true); }
+  if (seen !== 'find') return s.getTracks().forEach(t => t.stop());
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)), m = new MediaRecorder(s, type ? { mimeType: type, audioBitsPerSecond: 48000 } : {}), parts = [], b = $('.micb'); let keep = true, ctx = null, t = 0, spoke = 0, quiet = Date.now(); const t0 = Date.now();
+  m.ondataavailable = e => { if (e.data.size) parts.push(e.data); }; const end = () => { clearInterval(t); if (m.state !== 'inactive') m.stop(); };
+  m.onstop = async () => { s.getTracks().forEach(x => x.stop()); if (ctx) ctx.close().catch(() => {}); rec = null; if (b) b.classList.remove('on'); if (!keep) return; const a = new Uint8Array(await new Blob(parts).arrayBuffer()); if (Date.now() - t0 < 500 || !a.length) return note('Mantente un poco más y habla cuando esté en rojo.'); turn({}, '', a); };
+  rec = { done: end, drop: () => { keep = false; end(); } }; m.start(); if (b) b.classList.add('on');
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); const an = ctx.createAnalyser(), d = new Uint8Array(an.fftSize = 1024); ctx.createMediaStreamSource(s).connect(an); let floor = 6; t = setInterval(() => { an.getByteTimeDomainData(d); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x - 128)); if (p < floor * 2) floor = floor * 0.95 + p * 0.05; if (p > Math.max(9, floor * 2.5)) { spoke++; quiet = Date.now(); } if ((spoke > 3 && Date.now() - quiet > 1700) || Date.now() - t0 > 25000) end(); }, 80); } catch (e) { t = setInterval(() => { if (Date.now() - t0 > 15000) end(); }, 500); }
+}
+function pickVoice() { const d = el('dialog', {}, el('h2', {}, 'Elige una voz'), el('div', { class: 'list' }, ...voices.slice(0, 30).map(v => el('button', { class: 'item', onclick: () => { mem.set('voice', v.voiceURI); const m = mute; mute = false; aloud('Hola, soy tu asistente. ¿Qué buscas?'); mute = m; } }, el('span', {}, el('b', {}, v.name), el('small', {}, v.lang))))), el('button', { class: 'big', onclick: () => d.close() }, 'Vale')); d.addEventListener('close', () => { hush(); d.remove(); }); document.body.append(d); d.showModal(); }
 
 // ---- sending
 const WHO = [['iPhone', /iPhone/], ['iPad', /iPad \w|iPad Pro|iPad Air/], ['Osmo', /Osmo ?Pocket|DJI Pocket|DJI ?Osmo/i], ['Dron', /DJI (Mini|Air|Mavic|Avata|Neo|Flip)|DJI FC\d{4}|DJIMini|DJIAir|DJIMavic/i]];

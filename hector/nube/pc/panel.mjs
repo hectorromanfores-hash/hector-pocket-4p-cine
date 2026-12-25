@@ -7,6 +7,7 @@ import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Cloud, VERSION } from './nube.mjs';
+import { Brain } from './cerebro.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), win = process.platform === 'win32';
 const home = process.env.NUBE_HOME || path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'HRF Nube'), PORT = Number(process.env.NUBE_PORT || 47800), quiet = process.argv.includes('--callado');
@@ -34,7 +35,19 @@ function autostart(on) {
   return new Promise(r => ps("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:NUBE_L); $s.TargetPath = \"$env:SystemRoot\\System32\\wscript.exe\"; $s.Arguments = '\"' + $env:NUBE_V + '\" --callado'; $s.WorkingDirectory = $env:NUBE_D; $s.Save()", { NUBE_L: lnk, NUBE_V: path.join(here, 'abrir.vbs'), NUBE_D: here }).on('close', r));
 }
 
-const cloud = new Cloud({ home, notify, awake, ...(process.env.NUBE_BRIDGE ? { bridge: process.env.NUBE_BRIDGE } : {}) });
+const cache = process.env.NUBE_CACHE || (win ? path.join(process.env.LOCALAPPDATA || home, 'HRF Nube') : path.join(home, 'cache')), brain = new Brain({ dir: path.join(cache, 'asistente'), say: t => cloud.say(t) });
+/** DaVinci, and anything else that has the graphics card working, goes first. */
+let looked = 0, taken = false;
+async function busy() {
+  if (!win) return false; if (Date.now() - looked < 15000) return taken; looked = Date.now();
+  const out = (f, a) => new Promise(r => execFile(f, a, { windowsHide: true, timeout: 8000 }, (e, t) => r(e ? '' : t)));
+  const resolve = /Resolve\.exe/i.test(await out('tasklist.exe', ['/FI', 'IMAGENAME eq Resolve.exe', '/NH'])), room = Number((await out('nvidia-smi.exe', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'])).trim().split('\n')[0]) || 0;
+  taken = resolve || (room > 0 && room < (brain.proc ? 1500 : 8500)); why = resolve ? 'DaVinci está abierto' : taken ? 'La gráfica está ocupada' : ''; return taken;
+}
+let why = '';
+// Free the card a few minutes after the last question, or at once when DaVinci opens and nobody is asking.
+setInterval(async () => { if (brain.proc && Date.now() - brain.used > (await busy() ? 60e3 : 300e3)) brain.sleep(); }, 20000);
+const cloud = new Cloud({ home, cache, brain, busy, notify, awake, ...(process.env.NUBE_BRIDGE ? { bridge: process.env.NUBE_BRIDGE } : {}) });
 const key = crypto.randomBytes(18).toString('base64url'), url = `http://127.0.0.1:${PORT}/`;
 const FILES = { '/': ['panel.html', 'text/html; charset=utf-8'], '/panel.js': ['panel.js', 'text/javascript'], '/qrcode.js': ['qrcode.js', 'text/javascript'], '/icono.png': ['icono.png', 'image/png'] };
 const server = http.createServer(async (q, a) => {
@@ -58,7 +71,7 @@ const server = http.createServer(async (q, a) => {
     if (m.op === 'folder' && cloud.disk && win) spawn('explorer.exe', [cloud.disk.real], { detached: true, stdio: 'ignore' }).unref();
     if (m.op === 'quit') { say(200, { bye: true }); await cloud.stop(); return setTimeout(() => process.exit(0), 300); }
     let free = 0; if (cloud.disk) free = await cloud.disk.free().catch(() => 0);
-    say(200, { ...extra, version: VERSION, root: cloud.data.root, trouble: cloud.trouble || '', on: cloud.hub.on, free, people: cloud.people(), asks: cloud.asks(), log: cloud.log.slice(0, 30), auto: startsAlone(), now: [...cloud.puts.values()].map(x => ({ user: x.user, name: x.put.name, got: x.put.sure, size: x.put.size })) });
+    say(200, { ...extra, version: VERSION, root: cloud.data.root, trouble: cloud.trouble || '', on: cloud.hub.on, free, people: cloud.people(), asks: cloud.asks(), log: cloud.log.slice(0, 30), brain: { ...brain.state, ready: brain.can, why, ...(cloud.eye ? cloud.eye.progress() : {}) }, auto: startsAlone(), now: [...cloud.puts.values()].map(x => ({ user: x.user, name: x.put.name, got: x.put.sure, size: x.put.size })) });
   } catch (e) { say(200, { no: e.code ? 'No se puede usar esa carpeta.' : e.message }); }
 });
 let tries = 0;
@@ -68,5 +81,22 @@ server.on('error', e => {
   http.get(url + 'abrir', { headers: { 'x-hrf': VERSION, ...(quiet ? { 'x-quiet': '1' } : {}) } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => { if (t.includes('"out"') && tries++ < 5) setTimeout(listen, 1500); else process.exit(0); }); }).on('error', () => { if (tries++ < 5) setTimeout(listen, 1500); else process.exit(1); });
 });
 const listen = () => server.listen(PORT, '127.0.0.1');
-server.on('listening', async () => { await cloud.start(); write('abierta', VERSION); if (!quiet) browse(url); });
+server.on('listening', async () => { await cloud.start(); write('abierta', VERSION); brain.prepare().then(check).catch(e => write('preparar', e.message)); setInterval(report, 60000); setTimeout(report, 5000); freshen(); if (!quiet) browse(url); });
+/** How it is going, in a file beside the program: times and failures, nothing of what people keep. */
+function report() {
+  let last = ''; try { last = fs.readFileSync(book, 'utf8').split('\n').slice(-25).join('\n'); } catch { /* nothing yet */ }
+  const p = cloud.eye ? cloud.eye.progress() : {}; delete p.now; const t = cloud.eye?.times || [];
+  try { fs.writeFileSync(path.join(here, 'estado.txt'), [`version ${VERSION}`, new Date().toString(), `asistente ${JSON.stringify(brain.state)} listo ${brain.can} voz ${!!brain.voice}`, `tiempos ${JSON.stringify(brain.stats)} aprender ${t.length ? Math.round(t.reduce((a, b) => a + b, 0) / t.length) : 0} ms`, `cosas ${JSON.stringify(p)} nvenc ${cloud.eye?.nv}`, `ocupado ${why || 'no'}`, '', last.replace(/«[^»]*»/g, '«…»')].join('\n')); } catch { /* read only */ }
+}
+/** Once, when everything has arrived: that it hears, sees and answers for real. */
+async function check() {
+  const mark = path.join(cache, 'probado-' + VERSION); if (!brain.ready || fs.existsSync(mark)) return; const out = []; const go = async (n, f) => { const t = Date.now(); try { out.push(`${n}: ${JSON.stringify(await f()).slice(0, 300)} (${Date.now() - t} ms)`); } catch (e) { out.push(`${n}: FALLO ${e.message.slice(0, 300)}`); } };
+  await go('oye', async () => brain.hear(fs.readFileSync(path.join(brain.voice, 'test_wavs', 'es.wav')))); await go('ve', async () => brain.describe({ tipo: 'foto', nombre: 'icono.png', texto: '' }, await (await import('./ojo.mjs')).run(brain.tools.ffmpeg, ['-v', 'error', '-i', path.join(here, 'icono.png'), '-f', 'mjpeg', '-'])));
+  await go('entiende', async () => cloud.finder.read({ f: { tipo: '', desde: '', hasta: '', conceptos: [], personas: '' }, said: [], shown: [] }, 'Busco una foto en la playa del verano pasado donde salía yo solo')); write('prueba\n  ' + out.join('\n  ')); if (!out.some(x => x.includes('FALLO'))) fs.writeFileSync(mark, ''); report();
+}
+/** A newer program was left in this folder: it starts and this one gives way, when nobody is in the middle of something. */
+function freshen() {
+  if (!win) return; const f = path.join(here, 'panel.mjs'), was = fs.statSync(f).mtimeMs; let seen = 0;
+  setInterval(() => { let t = was; try { t = fs.statSync(f).mtimeMs; } catch { return; } if (t === was) return; if (t !== seen) { seen = t; return; } if (cloud.puts.size || cloud.slow.size) return; seen = 0; write('hay una versión nueva'); spawn('wscript.exe', [path.join(here, 'abrir.vbs'), '--callado'], { detached: true, stdio: 'ignore' }).unref(); }, 30000);
+}
 listen();
