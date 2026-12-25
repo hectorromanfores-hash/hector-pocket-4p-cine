@@ -289,7 +289,29 @@ targets:
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
 
+  HRFMenuTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HRFMenuTests]
+    dependencies:
+      - target: OpenPocketCine
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.hectorrf.director.menutests
+        TEST_TARGET_NAME: OpenPocketCine
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: ""
+
 schemes:
+  HRFMenu:
+    build:
+      targets:
+        OpenPocketCine: all
+        HRFMenuTests: [test]
+    test:
+      targets: [HRFMenuTests]
   OpenPocketCine:
     build:
       targets:

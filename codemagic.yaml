@@ -38,3 +38,33 @@ workflows:
     artifacts:
       - HRFDirector.ipa
       - build.log
+  prueba:
+    name: Probar en un iPad simulado
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: Preparar
+        script: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          scripts/checkout-opencine.sh
+          git -C ../OpenCine apply "$PWD/hector/opencine.patch"
+          python3 hector/traducir.py ../OpenCine
+          cd ios && xcodegen generate
+      - name: Tocar los botones
+        script: |
+          set -uo pipefail
+          mkdir -p /tmp/hrf-shots
+          ID=$(xcrun simctl list devices available | grep -E "iPad" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl list devices available | grep -E "iPad|-- iOS"
+          xcrun simctl boot "$ID" || true
+          xcodebuild test -project ios/OpenPocketCine.xcodeproj -scheme HRFMenu -destination "id=$ID" \
+            -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO > build.log 2>&1; R=$?
+          grep -E "error:|HRF-RESULT|Test Case|TEST " build.log | sort -u | sed "s#/Users/builder/clone/##g" | head -80
+          (cd /tmp && zip -qr "$CM_BUILD_DIR/fotos.zip" hrf-shots)
+          exit $R
+    artifacts:
+      - fotos.zip
+      - build.log
