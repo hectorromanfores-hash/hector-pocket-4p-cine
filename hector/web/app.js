@@ -6,4 +6,5 @@ const net = HRFNet(window.HRF_ROLE, window.HRF_ROOM, (e, k, v) => tell({ e, k: k
 window.hrfSend = (k, t) => net.send(k, raw(t));
 window.hrfLink = k => net.link(k);
 window.hrfClose = k => net.close(k);
+window.hrfRenew = () => net.renew();
 window.hrfStop = () => net.stop();

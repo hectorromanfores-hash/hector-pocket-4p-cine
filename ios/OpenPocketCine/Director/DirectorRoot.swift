@@ -6,6 +6,8 @@
     enum DeviceRole: String {
         case director, phoneCamera
         static let key = "hrf.device-role"
+        /// What was chosen on the first screen; it stays until «Inicio».
+        static let chosen = "hrf.role"
     }
 
     /// Where this device is. Kept outside the views, so nothing that rebuilds them sends the person back to the menu.
@@ -15,6 +17,13 @@
         enum Screen: Equatable {
             case menu, wall, pocket, camera
             case bridge(Load)
+
+            private static let names: [(String, Screen)] = [
+                ("director", .wall), ("osmo", .bridge(.pocket)), ("drone", .bridge(.drone)), ("camera", .camera),
+            ]
+            /// Only the four people of a shoot are remembered.
+            var name: String { Self.names.first { $0.1 == self }?.0 ?? "" }
+            init(name: String) { self = Self.names.first { $0.0 == name }?.1 ?? .menu }
         }
         static let shared = DirectorStage()
 
@@ -23,19 +32,19 @@
         @Published var showsGroup = false
 
         private init() {
-            // An iPhone that films opens straight on its camera. An iPad directs: it always starts on the menu.
-            let films = UserDefaults.standard.string(forKey: DeviceRole.key) == DeviceRole.phoneCamera.rawValue
-            screen = films && UIDevice.current.userInterfaceIdiom == .phone ? .camera : .menu
+            let memory = UserDefaults.standard
+            let filmed = memory.string(forKey: DeviceRole.key) == DeviceRole.phoneCamera.rawValue && UIDevice.current.userInterfaceIdiom == .phone
+            screen = Screen(name: memory.string(forKey: DeviceRole.chosen) ?? (filmed ? "camera" : ""))
         }
 
         func open(_ link: URL) {
             guard link.scheme == "hrfdirector", let code = NetGroup.read(link.absoluteString) else { return }
             NetMember.shared.join(code)
-            if screen == .menu || screen == .camera { showsGroup = true }
+            if screen == .menu { showsGroup = true }
         }
 
         func go(_ next: Screen) {
-            UserDefaults.standard.set(next == .camera ? DeviceRole.phoneCamera.rawValue : "", forKey: DeviceRole.key)
+            UserDefaults.standard.set(next.name, forKey: DeviceRole.chosen)
             screen = next
         }
     }
@@ -59,10 +68,10 @@
             case .wall: WallScreen(load: nil) { stage.go(.menu) }
             case .bridge(let load): WallScreen(load: load) { stage.go(.menu) }
             case .menu:
-                RoleChooser(direct: { stage.go(.pocket) }, watch: { stage.go(.wall) }, film: { stage.go(.camera) }, group: { stage.showsGroup = true })
+                RoleChooser { stage.go($0) }
             } }
             .onOpenURL { stage.open($0) }
-            .sheet(isPresented: $stage.showsGroup) { GroupSheet { stage.go($0) } }
+            .sheet(isPresented: $stage.showsGroup) { GroupSheet(chooses: stage.screen == .menu) { stage.go($0) } }
         }
     }
 
@@ -106,10 +115,7 @@
     }
 
     private struct RoleChooser: View {
-        var direct: () -> Void
-        var watch: () -> Void
-        var film: () -> Void
-        var group: () -> Void
+        var go: (DirectorStage.Screen) -> Void
 
         private static let version =
             Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -128,13 +134,13 @@
         private var menu: some View {
             VStack(spacing: 18) {
                 Text("HRF Director").font(.largeTitle.bold())
-                Text("¿Qué vas a hacer con este \(device)?").font(.title3).foregroundStyle(.secondary)
-                choice("Dirigir", "Dirigir la Pocket, el dron y los móviles a la vez", "square.grid.2x2.fill", watch)
-                choice("Solo la Pocket", "Verla, moverla y elegir a quién sigue", "gamecontroller.fill", direct)
-                choice("Grabar con este \(device)", "Usar su cámara y que el director la vea", "video.fill", film)
-                choice(
-                    "Grupo por internet", NetMember.shared.room == nil ? "Entrar con el enlace de tu director" : "Enseñar al director tu cámara, la Osmo o el dron",
-                    "antenna.radiowaves.left.and.right", group)
+                Text("¿Quién eres?").font(.title2.weight(.semibold))
+                choice("Soy el director", "Veo todas las cámaras a la vez", "square.grid.2x2.fill", .wall)
+                choice("Llevo la Osmo", "Con este \(device) al lado", "camera.fill", .bridge(.pocket))
+                choice("Llevo el dron", "Con este \(device) al lado", "airplane", .bridge(.drone))
+                choice("Soy cámara", "Grabo con este \(device)", "video.fill", .camera)
+                Button("Manejar la Osmo yo solo, sin equipo") { go(.pocket) }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.vertical, 6)
                 BrandMark().padding(.top, 10).allowsHitTesting(false)
                 Text("Versión \(Self.version)").font(.footnote).foregroundStyle(.secondary)
                 AppNews(version: Self.version)
@@ -145,9 +151,9 @@
         }
 
         private func choice(
-            _ title: String, _ detail: String, _ icon: String, _ action: @escaping () -> Void
+            _ title: String, _ detail: String, _ icon: String, _ screen: DirectorStage.Screen
         ) -> some View {
-            Button(action: action) {
+            Button { go(screen) } label: {
                 HStack(spacing: 18) {
                     Image(systemName: icon).font(.system(size: 30)).frame(width: 48)
                         .foregroundStyle(PhoneStyle.amber)

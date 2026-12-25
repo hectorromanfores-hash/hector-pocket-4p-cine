@@ -39,11 +39,21 @@
             web.scrollView.isScrollEnabled = false
             web.isUserInteractionEnabled = false
             source.web = web
+            Self.park(web)
             source.command = { [weak web] order in
                 guard let data = try? JSONSerialization.data(withJSONObject: order) else { return }
                 web?.evaluateJavaScript("hrf(\(String(decoding: data, as: UTF8.self)))", completionHandler: nil)
             }
             web.loadHTMLString(html, baseURL: URL(string: Self.page))
+        }
+
+        /// A page outside every window is stopped by the system: while it is not on the wall it stays here, unseen.
+        static func park(_ web: WKWebView) {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) else { return }
+            web.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+            web.alpha = 0.02
+            window.addSubview(web)
         }
 
         func answer(_ allow: Bool) {
@@ -57,7 +67,10 @@
             let web = source.web
             web?.configuration.userContentController.removeScriptMessageHandler(forName: "hrf")
             // The page needs a moment to say goodbye.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { web?.loadHTMLString("", baseURL: nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                web?.loadHTMLString("", baseURL: nil)
+                web?.removeFromSuperview()
+            }
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

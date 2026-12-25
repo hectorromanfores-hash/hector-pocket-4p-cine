@@ -159,7 +159,7 @@
         private let encoder = PhoneMonitorEncoder()
         private var name: String
         private var open = false
-        private var refused = false
+        private(set) var refused = false
 
         init(key: String, kind: Kind, name: String) {
             self.key = key
@@ -209,7 +209,7 @@
             case .open:
                 open = true
                 refused = false
-                state = "Esperando a que el director te acepte…"
+                state = "Falta que te acepte"
                 json(.hello, [
                     "v": PhoneWire.version, "id": PhoneLink.deviceID + "-" + key, "name": name,
                     "app": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
@@ -219,6 +219,7 @@
                 open = false
                 watched = false
                 if !refused { state = "Buscando al director…" }
+            case .alone: if !open, !refused { state = "No está conectado" }
             case .rate(let rate): encoder.setRate(rate)
             case .key: encoder.requestKeyframe()
             case .data(let body):
@@ -228,11 +229,11 @@
                     if json["refused"] as? Bool == true {
                         refused = true
                         watched = false
-                        state = "El director no te ha aceptado"
+                        state = "No te ha aceptado"
                         NetMember.shared.close(key)
                     } else {
                         watched = json["wait"] as? Bool != true
-                        state = watched ? "El director te está viendo" : "Esperando a que el director te acepte…"
+                        state = watched ? "Te está viendo" : "Falta que te acepte"
                         if watched { encoder.requestKeyframe() }
                     }
                 } else if kind == .command, let name = json["cmd"] as? String {

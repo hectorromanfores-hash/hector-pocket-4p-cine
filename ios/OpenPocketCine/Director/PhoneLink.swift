@@ -63,6 +63,8 @@
         private var tunnelOpen = false
         private var tunnelLive = false
         private var tunnelRefused = false
+        /// The director of this Wi-Fi stopped answering (its owner walked away): the internet goes first for a while.
+        private var preferTunnel = Date.distantPast
         private static let tunnelKey = "cam"
         static let farName = "El director"
         /// Bits a second worth sending.
@@ -225,7 +227,7 @@
 
         private func choose() {
             guard running, connection == nil else { return }
-            if let known = found.first(where: { accepted.contains($0.id) }) {
+            if let known = found.first(where: { accepted.contains($0.id) }), Date() >= preferTunnel {
                 if tunnelLive { drop() }
                 connect(known)
                 return
@@ -286,6 +288,7 @@
         }
 
         private func retry() {
+            if NetGroup.joined != nil { preferTunnel = Date().addingTimeInterval(20) }
             drop()
             queue.asyncAfter(deadline: .now() + 1.5) { self.choose() }
         }

@@ -18,6 +18,11 @@
 
         private static let network = "hrf.wall-wifi"
         private static let shares = "hrf.wall-shares-data"
+        private static let carried = "hrf.carrier-wifi", mine = "hrf.carrier-osmo"
+
+        /// This phone carries the Osmo for a director somewhere else: the camera always joins the
+        /// phone's own hotspot, and everything goes on by itself.
+        let carrier: Bool
 
         let session = MultiviewSession()
         /// The Pocket whose complete monitor is open.
@@ -29,13 +34,22 @@
         @Published var problem: String?
         private var search: Task<Void, Never>?
         private var running = false
-        /// The cameras of last time come back by themselves, once.
-        private var returning = true
+        private var retryAt: Date?
+        private var failures = 0
 
-        var savedNetwork: String { UserDefaults.standard.string(forKey: Self.network) ?? "" }
+        init(carrier: Bool = false) {
+            self.carrier = carrier
+            let memory = UserDefaults.standard
+            // Version 1.5 kept the hotspot in the same place as the Wi-Fi of the wall.
+            if carrier, memory.string(forKey: Self.carried) == nil, memory.bool(forKey: Self.shares) {
+                memory.set(memory.string(forKey: Self.network), forKey: Self.carried)
+            }
+        }
+
+        private var networkKey: String { carrier ? Self.carried : Self.network }
+        var savedNetwork: String { UserDefaults.standard.string(forKey: networkKey) ?? "" }
         /// This device shares its mobile data and everything else joins it.
-        var sharesData: Bool { UserDefaults.standard.bool(forKey: Self.shares) }
-        static var remembered: Bool { UserDefaults.standard.string(forKey: network)?.isEmpty == false }
+        var sharesData: Bool { carrier || UserDefaults.standard.bool(forKey: Self.shares) }
 
         static var wifi: (name: String, password: String)? {
             guard let name = UserDefaults.standard.string(forKey: network), !name.isEmpty else { return nil }
@@ -120,8 +134,8 @@
             session.selectNetwork(name)
             session.password = password
             if await session.configureNetwork() {
-                UserDefaults.standard.set(name, forKey: Self.network)
-                UserDefaults.standard.set(sharing, forKey: Self.shares)
+                UserDefaults.standard.set(name, forKey: networkKey)
+                if !carrier { UserDefaults.standard.set(sharing, forKey: Self.shares) }
             }
         }
 
@@ -138,7 +152,6 @@
         // MARK: the cameras
 
         func add(_ row: String) {
-            returning = false
             guard let slot = session.tiles.indices.first(where: { session.tiles[$0].member.camera == nil && !session.tiles[$0].connecting })
             else { return }
             session.coordinator.enqueueAdd(pickerRow: row, slot: slot)
@@ -148,10 +161,68 @@
 
         func retry(_ slot: Int) { Task { await session.coordinator.reconnect(slot: slot) } }
 
+        // MARK: carrying it
+
+        /// What whoever carries the Osmo has to do now.
+        enum Step: Equatable { case prepare, look, choose, wait, hotspot, busy, ready }
+
+        var step: Step {
+            guard session.networkConfigured else { return .prepare }
+            if let slot = slots.first {
+                let tile = session.tiles[slot]
+                if tile.hasPicture { return .ready }
+                if failures > 0, Self.isTaken(tile.member.failureMessage) { return .busy }
+                return failures > 0 && !WallDrone.hosting ? .hotspot : .wait
+            }
+            return UserDefaults.standard.string(forKey: Self.mine) == nil && rows.count > 1 ? .choose : .look
+        }
+        var rows: [MultiviewPickerRow] { session.coordinator.pickerRows() }
+
+        /// The camera still belongs to another device.
+        static func isTaken(_ failure: String?) -> Bool { failure?.contains("pair again") == true || failure?.contains("Close other camera") == true }
+
+        static func plain(_ failure: String) -> String {
+            if isTaken(failure) { return "Sigue unida a otro aparato. Cierra allí la app, apaga la Pocket y enciéndela." }
+            if failure.contains("nearby") || failure.contains("cerca") { return "No la encuentro. Enciéndela y déjala cerca." }
+            if failure.contains("Wi-Fi") || failure.contains("wifi") { return "No ha entrado en el wifi. Mira que el nombre y la clave estén bien." }
+            return failure
+        }
+
+        func take(_ row: String) {
+            UserDefaults.standard.set(row, forKey: Self.mine)
+            add(row)
+        }
+
+        /// Another Osmo, or another name for the hotspot.
+        func startOver() {
+            slots.forEach(remove)
+            UserDefaults.standard.removeObject(forKey: Self.mine)
+            failures = 0
+            retryAt = nil
+        }
+
+        /// About once a second: takes the Osmo that is near, and tries again as long as it takes.
         func tick() {
-            guard running, returning, slots.isEmpty, session.coordinator.lastCamerasFound > 0 else { return }
-            returning = false
-            session.coordinator.reconnectLastCameras()
+            guard carrier, running, session.networkConfigured, !searching else { return }
+            guard let slot = slots.first else {
+                let known = UserDefaults.standard.string(forKey: Self.mine), rows = self.rows
+                if let row = rows.first(where: { $0.id == known }) { add(row.id) } else if known == nil, rows.count == 1 { take(rows[0].id) }
+                return
+            }
+            let tile = session.tiles[slot]
+            if tile.hasPicture { failures = 0 }
+            guard tile.member.failureMessage != nil, !tile.connecting else {
+                retryAt = nil
+                return
+            }
+            if let at = retryAt {
+                guard Date() >= at else { return }
+                retryAt = nil
+                retry(slot)
+            } else {
+                failures += 1
+                retryAt = Date().addingTimeInterval(8)
+            }
         }
 
         func open(_ slot: Int) { if session.coordinator.openLiveView(slot: slot) { live = Slot(id: slot) } }
@@ -317,7 +388,7 @@
             VStack(spacing: 10) {
                 if let failure = tile.member.failureMessage {
                     Text("La Pocket no se ha conectado").font(.headline)
-                    Text(failure).font(.footnote).foregroundStyle(.secondary)
+                    Text(WallPocket.plain(failure)).font(.footnote).foregroundStyle(.secondary)
                     HStack {
                         Button("Reintentar") { pocket.retry(slot) }
                         Button("Quitar") { pocket.remove(slot) }
@@ -340,7 +411,6 @@
     struct WallPocketSheet: View {
         @ObservedObject var pocket: WallPocket
         var full: Bool
-        var sharesByDefault = false
         var done: () -> Void
         @State private var sharing = false
         @State private var name = ""
@@ -365,8 +435,7 @@
             }
             .preferredColorScheme(.dark)
             .onAppear {
-                sharing = pocket.sharesData || (sharesByDefault && pocket.savedNetwork.isEmpty)
-                if sharing, sharesByDefault { byHand = true }
+                sharing = pocket.sharesData
                 name = pocket.savedNetwork
                 password = name.isEmpty ? "" : pocket.savedPassword(name, sharing: sharing)
             }

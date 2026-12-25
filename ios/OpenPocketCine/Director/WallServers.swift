@@ -367,6 +367,8 @@
         /// Sharing its data, its network appears when the first one joins, always with the same address.
         static var address: String? { address(on: "bridge") ?? (sharing ? "172.20.10.1" : address(on: "en0")) }
         static var sharing = false
+        /// Someone is already on this device's hotspot (iOS does not say it before).
+        static var hosting: Bool { address(on: "bridge") != nil }
 
         private static func address(on wanted: String) -> String? {
             var list: UnsafeMutablePointer<ifaddrs>?

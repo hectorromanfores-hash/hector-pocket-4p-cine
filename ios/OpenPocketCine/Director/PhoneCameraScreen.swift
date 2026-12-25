@@ -10,6 +10,7 @@
 
         @StateObject private var camera = PhoneCameraEngine()
         @StateObject private var link = PhoneLink()
+        @ObservedObject private var group = NetMember.shared
         @Environment(\.scenePhase) private var scenePhase
         @State private var showSettings = false
         @AppStorage("hrf.phone-grid") private var grid = false
@@ -303,13 +304,17 @@
                     report()
                 } label: { pill("El director lleva la cámara · Recuperar", "hand.raised.fill", PhoneStyle.amber) }
             } else if link.connected != nil, link.waiting {
-                pill("Esperando a que el director te acepte…", "hourglass", .white)
+                pill("Falta que el director te acepte", "hourglass", .white)
             } else if link.connected != nil {
                 pill("El director te está viendo", "eye.fill", PhoneStyle.amber)
             } else if link.networkDenied {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: { pill("Activa «Red local» en Ajustes", "wifi.exclamationmark", .white) }
+            } else if group.room != nil {
+                pill("Buscando al director…", "antenna.radiowaves.left.and.right", .white)
+            } else {
+                Button { DirectorStage.shared.showsGroup = true } label: { pill("Entrar en el grupo del director", "link", .white) }
             }
         }
 

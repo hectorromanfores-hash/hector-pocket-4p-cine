@@ -1,5 +1,6 @@
 #if !targetEnvironment(macCatalyst)
     import Foundation
+    import Network
     import UIKit
     import WebKit
 
@@ -9,6 +10,8 @@
         enum Role: String { case dir, member }
         enum Event {
             case ready, problem, open, shut, key
+            /// The director's app is not there; or the two networks do not let their devices talk directly.
+            case alone, blocked
             case data(Data)
             case rate(Int)
         }
@@ -16,6 +19,8 @@
         private var web: WKWebView?
         private let event: (String, Event) -> Void
         private(set) var ready = false
+        private let network = NWPathMonitor()
+        private var way: String?
 
         init?(_ role: Role, room: String, event: @escaping (String, Event) -> Void) {
             self.event = event
@@ -41,6 +46,18 @@
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.addSubview(web)
             web.loadHTMLString(html, baseURL: URL(string: NetGroup.page))
+            // From the Wi-Fi to mobile data and back: the old lines are dead and nobody says so.
+            network.pathUpdateHandler = { [weak self] path in
+                let now = path.status == .satisfied ? path.availableInterfaces.first?.name ?? "" : ""
+                MainActor.assumeIsolated { self?.moved(to: now) }
+            }
+            network.start(queue: .main)
+        }
+
+        private func moved(to now: String) {
+            defer { if !now.isEmpty { way = now } }
+            guard let way, !now.isEmpty, way != now else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.run("hrfRenew()") }
         }
 
         private func run(_ script: String) { web?.evaluateJavaScript(script, completionHandler: nil) }
@@ -53,6 +70,7 @@
         func stop() {
             guard let web else { return }
             self.web = nil
+            network.cancel()
             web.configuration.userContentController.removeScriptMessageHandler(forName: "hrf")
             web.evaluateJavaScript("hrfStop()", completionHandler: nil)
             // The page needs a moment to say goodbye.
@@ -70,6 +88,8 @@
             case "open": event(key, .open)
             case "shut": event(key, .shut)
             case "key": event(key, .key)
+            case "alone": event(key, .alone)
+            case "blocked": event(key, .blocked)
             case "rate": event(key, .rate(Int(value) ?? 0))
             case "data": if let data = Data(base64Encoded: value), !data.isEmpty { event(key, .data(data)) }
             default: break

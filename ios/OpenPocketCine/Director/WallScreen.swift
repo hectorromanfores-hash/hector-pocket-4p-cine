@@ -53,6 +53,17 @@
 
         var sources: [WallSource] { drones.sources + filming }
         var places: [Place] { (pocket?.slots ?? []).map(Place.pocket) + sources.map(Place.source) }
+        /// The wall starts black: whoever comes from elsewhere appears with their first picture. What the
+        /// director adds by hand shows its own steps from the start.
+        var shown: [Place] {
+            places.filter {
+                guard case .source(let source) = $0 else { return true }
+                return !source.isPhone || seen.contains(source.id)
+            }
+        }
+        var expected: [String] { filming.filter { !seen.contains($0.id) }.map(\.name) }
+        private var seen: Set<String> = []
+        var hosting: Bool { WallDrone.hosting }
         var filming: [WallSource] { phones + guests.filter { $0.accepted }.map { $0.source } }
         var full: Bool { places.count >= Self.limit }
         var pocketCount: Int { pocket?.slots.count ?? 0 }
@@ -68,19 +79,19 @@
             WallDrone.sharing = load != nil
             if load == nil {
                 server.start()
-                net.start()
+                openGroup()
             } else {
                 Whereabouts.shared.start()
                 if load == .drone, drones.sources.isEmpty { drones.add() }
             }
             if !drones.sources.isEmpty { drones.start() }
-            if pocket == nil, load != .drone, WallPocket.remembered { usePocket() }
+            if load == .pocket { usePocket() }
             tidy()
         }
 
         @discardableResult func usePocket() -> WallPocket {
             if let pocket { return pocket }
-            let made = WallPocket()
+            let made = WallPocket(carrier: load == .pocket)
             pocket = made
             made.start()
             return made
@@ -123,12 +134,20 @@
             }
         }
 
-        var bridgeState: String { uplinks.values.map(\.state).sorted().first ?? (load == .pocket ? "Añade tu Osmo para que el director la vea" : "Preparando…") }
+        var bridgeState: String { uplinks.values.map(\.state).sorted().first ?? "" }
+        private var uplinkRoom: String?
         var bridgeWatched: Bool { uplinks.values.contains(where: \.watched) }
 
         /// One line to the director for each camera that is here, while it is here.
         private func passOn() {
-            guard load != nil, NetMember.shared.room != nil else { return }
+            if uplinkRoom != NetMember.shared.room {
+                // Another group: every line starts again.
+                uplinkRoom = NetMember.shared.room
+                uplinks.values.forEach { $0.close() }
+                uplinks = [:]
+                pocket?.slots.forEach { pocket?.session.tiles[$0].onPicture = nil }
+            }
+            guard load != nil, uplinkRoom != nil else { return }
             var here: Set<String> = []
             let owner = UserDefaults.standard.string(forKey: "hrf.my-name").flatMap { $0.isEmpty ? nil : $0 }
             for source in drones.sources {
@@ -140,18 +159,20 @@
                     uplinks[source.id] = link
                 }
             }
-            if let pocket {
-                for slot in pocket.slots {
-                    let key = "osmo\(slot)", tile = pocket.session.tiles[slot]
+            if load == .pocket, let pocket {
+                // The line with the director does not wait for the Osmo: both are looked for at once.
+                for slot in [pocket.slots.first ?? 0] {
+                    let key = "osmo", tile = pocket.session.tiles[slot]
                     here.insert(key)
                     let link: NetUplink
                     if let old = uplinks[key] {
                         link = old
                     } else {
                         link = NetUplink(key: key, kind: .pocket, name: owner.map { "Osmo de \($0)" } ?? "Osmo")
-                        link.command = { [weak self] in self?.obey($0, slot: slot) }
+                        link.command = { [weak self] in self?.obey($0, slot: self?.pocket?.slots.first) }
                         link.report = { [weak pocket] in
-                            guard let tile = pocket?.session.tiles[slot] else { return [:] }
+                            guard let pocket, let slot = pocket.slots.first else { return [:] }
+                            let tile = pocket.session.tiles[slot]
                             let status = tile.settings
                             return [
                                 "recording": tile.recordingActive == true, "battery": status.batteryPercent,
@@ -160,7 +181,7 @@
                         }
                         uplinks[key] = link
                     }
-                    if tile.onPicture == nil { tile.onPicture = { [decoder = link.decoder] in decoder.hevc($0) } }
+                    if pocket.slots.contains(slot), tile.onPicture == nil { tile.onPicture = { [decoder = link.decoder] in decoder.hevc($0) } }
                     // Nothing to open yet: the camera sends a whole picture when it is asked.
                     if link.pictures == 0, tile.hasPicture, Date().timeIntervalSince(nudged[key] ?? .distantPast) > 5 {
                         nudged[key] = Date()
@@ -189,6 +210,10 @@
 
         func tick() {
             sources.forEach { $0.checkLive() }
+            let live = Set(filming.filter(\.live).map(\.id)), here = Set(filming.map(\.id))
+            let new = live.subtracting(seen)
+            seen = seen.union(live).intersection(here)
+            if load == nil, let first = filming.first(where: { new.contains($0.id) }) { notice = "\(first.name) ya está en directo" }
             pocket?.tick()
             passOn()
             tidy()
@@ -297,13 +322,14 @@
         private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
         private enum Sheet: String, Identifiable {
-            case pocket, phone, guest, match, group, map
+            case pocket, prepare, phone, guest, match, group, map
             var id: String { rawValue }
         }
 
         var body: some View {
             VStack(spacing: 0) {
                 bar
+                if let load { CarrierPanel(model: model, load: load, picture: carriedPicture) { sheet = .prepare } }
                 GeometryReader { box in content(box.size) }
                 if let source = model.sources.first(where: { $0.id == model.big }) {
                     WallControls(source: source, send: { model.message($0, to: [source]) }, remove: { model.remove(source) }) { model.big = nil }
@@ -316,10 +342,6 @@
             .onAppear {
                 model.load = load
                 model.start()
-                if load == .pocket, !WallPocket.remembered {
-                    model.usePocket()
-                    sheet = .pocket
-                }
             }
             .onDisappear { model.stop() }
             .onReceive(tick) { _ in model.tick() }
@@ -349,7 +371,8 @@
             .sheet(item: $sheet) { which in
                 switch which {
                 case .pocket:
-                    if let pocket = model.pocket { WallPocketSheet(pocket: pocket, full: model.full, sharesByDefault: load != nil) { sheet = nil } }
+                    if let pocket = model.pocket { WallPocketSheet(pocket: pocket, full: model.full) { sheet = nil } }
+                case .prepare: if let pocket = model.pocket { CarrierPrepare(pocket: pocket) { sheet = nil } }
                 case .phone: WallInviteSheet { sheet = nil }
                 case .guest: WallGuestSheet(guest: guest) { sheet = nil }
                 case .group: WallGroupSheet(net: model.net) { sheet = nil }
@@ -402,20 +425,20 @@
             HStack(spacing: 10) {
                 Button { model.close(then: leave) } label: { Label("Inicio", systemImage: "house.fill") }.disabled(model.leaving)
                 Spacer(minLength: 0)
-                Label(model.bridgeState, systemImage: model.bridgeWatched ? "eye.fill" : "hourglass")
-                    .foregroundStyle(model.bridgeWatched ? PhoneStyle.amber : .white)
-                if load == .pocket {
-                    Button {
-                        model.usePocket()
-                        sheet = .pocket
-                    } label: { Label("Osmo", systemImage: "camera.fill") }
-                }
+                if model.bridgeWatched { Label("El director te está viendo", systemImage: "eye.fill").foregroundStyle(PhoneStyle.amber) }
+                Menu {
+                    if load == .pocket { Button("Preparar la Osmo", systemImage: "camera") { sheet = .prepare } }
+                    Button("El grupo del director", systemImage: "link") { DirectorStage.shared.showsGroup = true }
+                } label: { Image(systemName: "ellipsis").frame(height: 22) }
+                .accessibilityLabel("Más")
             }
             .buttonStyle(.bordered)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
+
+        private var carriedPicture: Bool { load == .pocket ? model.pocket?.step == .ready : model.drones.sources.contains(where: \.live) }
 
         @ViewBuilder private var bar: some View { if load == nil { directorBar } else { carrierBar } }
 
@@ -424,7 +447,7 @@
                 Button { model.close(then: leave) } label: { Label("Inicio", systemImage: "house.fill") }.disabled(model.leaving)
                 Spacer(minLength: 0)
                 Menu {
-                    Button("Por internet", systemImage: "antenna.radiowaves.left.and.right") {
+                    Button("Invitar a mi equipo", systemImage: "person.badge.plus") {
                         model.openGroup()
                         sheet = .group
                     }
@@ -467,13 +490,23 @@
         }
 
         @ViewBuilder private func content(_ size: CGSize) -> some View {
-            let places = model.places.filter { model.big == nil || $0.id == model.big }
-            if places.isEmpty {
-                VStack(spacing: 10) {
-                    Text(load == nil ? "Esperando a las cámaras" : "Esperando a tu Osmo").font(.title2.bold())
-                    Text(load == nil ? "Pulsa «Añadir» y elige: Pocket, dron o móvil." : "Pulsa «Osmo» y conéctala.").foregroundStyle(.secondary)
-                    BrandMark(width: 220).padding(.top, 14)
+            let places = (load == .pocket && !carriedPicture ? [] : model.shown).filter { model.big == nil || $0.id == model.big }
+            if places.isEmpty, load != nil {
+                Color.clear
+            } else if places.isEmpty {
+                VStack(spacing: 16) {
+                    BrandMark(width: 220)
+                    Text("Cada cámara saldrá aquí cuando se conecte.").foregroundStyle(.secondary)
+                    Button {
+                        model.openGroup()
+                        sheet = .group
+                    } label: { Label("Invitar a mi equipo", systemImage: "person.badge.plus").font(.headline).padding(.horizontal, 10).padding(.vertical, 6) }
+                    .buttonStyle(.borderedProminent).tint(PhoneStyle.amber).foregroundStyle(.black)
+                    if !model.expected.isEmpty {
+                        Text("Sin imagen todavía: " + model.expected.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
+                .multilineTextAlignment(.center).padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let count = places.count
@@ -748,11 +781,17 @@
 
         func makeUIView(context: Context) -> Host {
             let view = Host()
+            web.alpha = 1
             view.addSubview(web)
             return view
         }
 
+        static func dismantleUIView(_ view: Host, coordinator: ()) {
+            for case let web as WKWebView in view.subviews { WallGuest.park(web) }
+        }
+
         func updateUIView(_ view: Host, context: Context) {
+            web.alpha = 1
             if web.superview !== view {
                 view.addSubview(web)
                 view.setNeedsLayout()

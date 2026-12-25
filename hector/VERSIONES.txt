@@ -12,6 +12,19 @@ QUE ES CADA ARCHIVO
 El numero de version sale en la pantalla de inicio de la app.
 
 ------------------------------------------------------------
+VERSION 1.6 (25 dic 2026)
+  - Al abrir pregunta "Quien eres?": director, llevo la Osmo, llevo el dron
+    o soy camara. Se elige una vez. "Inicio" vuelve a preguntar.
+  - Funciona en la calle con datos moviles: si no hay camino directo, pasa
+    por tu puente de Cloudflare (gratis).
+  - Llevar la Osmo: tres luces y solo el paso que falta. El punto de acceso
+    se prepara una vez en casa. Reintenta sola.
+  - El director empieza en negro y cada camara sale al conectarse.
+    El iPad y el PC ya no cogen la Osmo por su cuenta.
+  - Arreglado: al pasar del wifi a datos, el iPhone vuelve a buscar.
+  - Arreglado: el invitado sin app no conectaba con el iPad.
+  - Android no cambia: sigue siendo la 1.4.
+
 VERSION 1.5 (25 dic 2026)
   - Cada uno con su propio internet: el director manda un enlace y ve los
     iPhone, la Osmo y el dron esten donde esten. En el iPad y en el PC.

@@ -6,10 +6,10 @@ final class HRFMenuTests: XCTestCase {
         var bad: [String] = []
         for (turn, name) in [(UIDeviceOrientation.portrait, "vertical"), (.landscapeLeft, "horizontal")] {
             XCUIDevice.shared.orientation = turn
-            for choice in ["Dirigir", "Solo la Pocket", "Grabar con este"] {
+            for choice in ["Soy el director", "Llevo la Osmo", "Llevo el dron", "Soy cámara", "Manejar la Osmo"] {
                 let app = XCUIApplication()
-                app.launch()
-                let menu = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "¿Qué vas a hacer")).firstMatch
+                start(app)
+                let menu = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "¿Quién eres?")).firstMatch
                 let seen = menu.waitForExistence(timeout: 20)
                 let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", choice)).firstMatch
                 let tag = "\(name)-\(choice.replacingOccurrences(of: " ", with: "_"))"
@@ -27,23 +27,29 @@ final class HRFMenuTests: XCTestCase {
         return bad
     }
 
+    /// Always from the first screen, whatever this device was last time.
+    @MainActor private func start(_ app: XCUIApplication) {
+        app.launchArguments = ["-hrf.role", "menu"]
+        app.launch()
+    }
+
     @MainActor private func shot(_ name: String) {
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: "/tmp/hrf-shots/\(name).jpg"))
     }
 
-    /// The internet link for real: first however it can, then only through the public relay.
+    /// The internet link for real: first however it can, then with no direct way, so only through our bridge.
     @MainActor func testInternet() {
         for relay in ["0", "1"] {
             let app = XCUIApplication()
             app.launchEnvironment["HRF_NETTEST"] = "1"
             app.launchEnvironment["HRF_RELAY"] = relay
-            app.launch()
+            start(app)
             let text = app.staticTexts["nettest"]
             XCTAssertTrue(text.waitForExistence(timeout: 20))
             let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'INTERNET OK'"), object: text)
             let result = XCTWaiter().wait(for: [ok], timeout: 60)
             print("HRF-RESULT internet relay=\(relay) \(text.label)")
-            if relay == "0" { XCTAssertEqual(result, .completed, text.label) }
+            XCTAssertEqual(result, .completed, text.label)
             app.terminate()
         }
     }
@@ -53,28 +59,46 @@ final class HRFMenuTests: XCTestCase {
         continueAfterFailure = true
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launch()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dirigir")).firstMatch.tap()
+        start(app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Soy el director")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Añadir"].waitForExistence(timeout: 10))
-        app.buttons["Añadir"].tap()
-        app.buttons["Por internet"].tap()
+        shot("director-negro")
+        app.buttons["Invitar a mi equipo"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Listo: ya pueden entrar"].waitForExistence(timeout: 30))
         shot("grupo-director")
         app.terminate()
-        app.launch()
+        start(app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Llevo la Osmo")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Prepáralo una vez"].waitForExistence(timeout: 15))
+        shot("osmo-1")
+        app.buttons["Preparar"].tap()
+        XCTAssertTrue(app.staticTexts["Preparar la Osmo"].waitForExistence(timeout: 10))
+        shot("osmo-2")
+        app.buttons["Cerrar"].tap()
+        app.buttons["Más"].tap()
+        app.buttons["El grupo del director"].tap()
+        XCTAssertTrue(app.buttons["Pegar el enlace"].waitForExistence(timeout: 10))
+        shot("osmo-3")
+        app.terminate()
+        start(app)
         app.open(URL(string: "hrfdirector://grupo/abcdefghijkmnpqrstuvwxyz")!)
-        XCTAssertTrue(app.staticTexts["¿Qué llevas?"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Llevo el dron"].waitForExistence(timeout: 15))
         shot("grupo-entrar")
-        app.staticTexts["Un dron"].tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Llevo el dron")).allElementsBoundByIndex.last?.tap()
         XCTAssertTrue(app.staticTexts["Esperando al dron…"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["rtmp://172.20.10.1:1935/live/dron"].exists)
-        Thread.sleep(forTimeInterval: 6)
+        Thread.sleep(forTimeInterval: 8)
         shot("grupo-dron")
+        app.terminate()
+        // Chosen once, it opens there; «Inicio» forgets it.
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Esperando al dron…"].waitForExistence(timeout: 15))
         app.buttons["Inicio"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Grupo por internet")).firstMatch.tap()
-        app.staticTexts["Una Osmo Pocket"].tap()
-        XCTAssertTrue(app.staticTexts["Añadir una Pocket"].waitForExistence(timeout: 10))
-        shot("grupo-osmo")
+        XCTAssertTrue(app.staticTexts["¿Quién eres?"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["¿Quién eres?"].waitForExistence(timeout: 15))
     }
 
     /// The way back never covers another button of the Pocket's own screens.
@@ -83,8 +107,8 @@ final class HRFMenuTests: XCTestCase {
         for screen in ["live", "pair", "cameras"] {
             let app = XCUIApplication()
             app.launchEnvironment["OPV_UI_REVIEW_SCREEN"] = screen
-            app.launch()
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solo la Pocket")).firstMatch.tap()
+            start(app)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manejar la Osmo")).firstMatch.tap()
             let home = app.buttons["Inicio"]
             XCTAssertTrue(home.waitForExistence(timeout: 20), screen)
             for (side, name) in [(UIDeviceOrientation.portrait, "v"), (.landscapeLeft, "h")] {
@@ -108,13 +132,13 @@ final class HRFMenuTests: XCTestCase {
     @MainActor func testWays() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launch()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solo la Pocket")).firstMatch.tap()
+        start(app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manejar la Osmo")).firstMatch.tap()
         let home = app.buttons["Inicio"]
         XCTAssertTrue(home.waitForExistence(timeout: 15))
         shot("pocket-inicio")
         home.tap()
-        let wall = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dirigir")).firstMatch
+        let wall = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Soy el director")).firstMatch
         XCTAssertTrue(wall.waitForExistence(timeout: 10))
         wall.tap()
         XCTAssertTrue(app.buttons["Añadir"].waitForExistence(timeout: 10))

@@ -35,7 +35,7 @@
                     }
                     Section("Qué hacen ellos") {
                         Text("1. Abren el enlace en su iPhone.")
-                        Text("2. Eligen qué llevan: el iPhone, la Osmo o el dron.")
+                        Text("2. Eligen quiénes son: Osmo, dron o cámara.")
                         Text("3. Aquí te sale un aviso y pulsas Aceptar.")
                     }
                     Section {
@@ -44,7 +44,7 @@
                         Text("Es siempre el mismo enlace. Cámbialo si se lo diste a quien no querías.")
                     }
                 }
-                .navigationTitle("Por internet")
+                .navigationTitle("Invitar a mi equipo")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo", action: done) } }
                 .confirmationDialog("El enlace de antes dejará de servir.", isPresented: $renewing, titleVisibility: .visible) {
@@ -81,6 +81,8 @@
 
     /// Everyone else's side: get into the group once and say what they carry.
     struct GroupSheet: View {
+        /// From the first screen it also asks what this person carries.
+        var chooses: Bool
         var go: (DirectorStage.Screen) -> Void
         @ObservedObject private var member = NetMember.shared
         @ObservedObject private var place = Whereabouts.shared
@@ -93,11 +95,12 @@
         var body: some View {
             NavigationStack {
                 Form { if member.room == nil { enter } else { carry } }
-                    .navigationTitle("Grupo por internet")
+                    .navigationTitle("El grupo del director")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
             }
             .preferredColorScheme(.dark)
+            .onChange(of: member.room) { _, room in if room != nil, !chooses { dismiss() } }
             .sheet(isPresented: $reading) {
                 NavigationStack {
                     WifiCodeReader(other: { text in
@@ -128,15 +131,15 @@
         }
 
         @ViewBuilder private var carry: some View {
-            Section {
-                option("Este \(device)", "Graba con su cámara", "video.fill", .camera)
-                option("Una Osmo Pocket", "Conectada a este \(device)", "camera.fill", .bridge(.pocket))
-                option("Un dron", "Con su mando conectado a este \(device)", "airplane", .bridge(.drone))
+            if chooses { Section {
+                option("Llevo la Osmo", "Con este \(device) al lado", "camera.fill", .bridge(.pocket))
+                option("Llevo el dron", "Con este \(device) al lado", "airplane", .bridge(.drone))
+                option("Soy cámara", "Grabo con este \(device)", "video.fill", .camera)
             } header: {
-                Text("¿Qué llevas?")
+                Text("¿Quién eres?")
             } footer: {
                 Text("El director lo verá por internet. Gasta datos: calcula hasta 1 GB por hora por cámara.")
-            }
+            } }
             Section {
                 TextField("Tu nombre", text: $myName)
                 Toggle("Que el director vea dónde estoy", isOn: $place.shares)
