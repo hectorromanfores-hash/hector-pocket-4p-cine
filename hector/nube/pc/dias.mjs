@@ -76,7 +76,7 @@ export class Days {
 
   // ---- many things at once
   /** Sorts what somebody is about to send, only by the day and the place written inside each file. */
-  plan(u, tops, rows) {
+  plan(u, tops, rows, shared = false) {
     const out = [], docs = [], loose = [], days = new Map(), ev = new Map();
     rows.forEach((r, i) => { const w = Number(r.w); if (r.k === 'doc') return docs.push(i); if (!(w > 9e11 && w < Date.now() + DAY)) return loose.push(i); const e = this.match(w, r.la, r.lo); if (e) return ev.set(e, [...(ev.get(e) || []), i]); const k = start(w); days.set(k, [...(days.get(k) || []), i]); });
     const kinds = l => ({ foto: l.filter(i => rows[i].k === 'foto').length, video: l.filter(i => rows[i].k === 'video').length });
@@ -87,6 +87,9 @@ export class Days {
       const near = r.a === r.b ? this.near(tops, r.a, spot) : null; if (near) { const sh = near.path.split('/')[0] === this.shared, w = this.who(near, u.id); out.push({ i: r.l, title: near.path.split('/').pop(), when: dayText(r.a), path: near.path, n: near.n, shared: sh, others: sh ? and(w.names) : '', ...kinds(r.l) }); }
       else out.push({ i: r.l, title: `${spot ? spot + ', ' : ''}${dayText(r.a, r.b, true)}`, when: dayText(r.a, r.b), path: u.folder, make: `${spot ? spot + ', ' : ''}${dayText(r.a, r.b, true)}`, ...kinds(r.l) });
     }
+    // Papers, and photos without a day (WhatsApp takes it out), cannot be told: it is asked, when there is a day to ask about.
+    const last = [...ev].sort((a, b) => b[1].length - a[1].length)[0]?.[0] || (shared ? this.live().filter(e => Date.now() - e.to < 60 * DAY).sort((a, b) => b.to - a.to)[0] : null);
+    if (last) for (const [l, doc] of [[loose, 0], [docs, 1]]) if (l.length) { out.push({ i: l.splice(0), title: last.name, when: dayText(last.from, last.to), shared: true, path: last.path, sub: true, ask: doc ? 'doc' : 'sinfecha', others: '', doc: doc ? 1 : 0, ...(doc ? { foto: 0, video: 0 } : {}) }); const g = out.at(-1); if (doc) g.doc = g.i.length; else Object.assign(g, kinds(g.i)); }
     if (docs.length) out.push({ i: docs, title: 'Documentos', path: u.folder, make: 'Documentos', doc: docs.length, foto: 0, video: 0 }); return { groups: out, loose, days: days.size + new Set([...ev.values()].flat().map(i => start(rows[i].w))).size };
   }
   /** The folder where most things of that same day already are. */

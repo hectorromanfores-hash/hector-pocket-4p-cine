@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-export const BLOCK = 8 * 1024 * 1024;
+export const BLOCK = 8 * 1024 * 1024, AHEAD = 8;       // blocks that may be on their way beyond the last sure one
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 /** `again`: the phone may simply go on from where it was. */
 export class Fail extends Error { constructor(t, again = false) { super(t); this.again = again; } }
@@ -25,7 +25,7 @@ async function place(from, dir, name) {
 const BIN = '.papelera';
 
 export class Disk {
-  constructor(root) { this.root = path.resolve(root); this.busy = new Map(); }
+  constructor(root) { this.root = path.resolve(root); this.busy = new Map(); this.clean = new Map(); }
   async ready() { await fsp.mkdir(this.root, { recursive: true }); this.real = await fsp.realpath(this.root); }
   /** `base` is what this person sees as the top; `rel` comes from the phone. */
   async at(base, rel = '') {
@@ -86,19 +86,20 @@ export class Disk {
   async free() { const s = await fsp.statfs(this.real); return Number(s.bavail) * Number(s.bsize); }
 
   /** Starts, or goes on with, a file. */
-  async put(base, rel, { name, size, time, make = [] }) {
+  async put(base, rel, { name, size, time, make = [], again = false }) {
     if (!Number.isSafeInteger(size) || size < 0) throw new Fail('Ese archivo no se puede enviar.');
     let dir = await this.at(base, rel);
     for (const m of make.slice(0, 5)) { dir = path.join(dir, clean(m)); await fsp.mkdir(dir, { recursive: true }); }
     dir = await fsp.realpath(dir); if (dir !== this.real && !dir.startsWith(this.real + path.sep)) throw new Fail('Esa carpeta no existe.');
     const n = clean(name), final = path.join(dir, n);
     const same = await fsp.stat(final).catch(() => null);
-    if (same?.isFile() && same.size === size && Math.abs(same.mtimeMs - time) < 2500) return { done: true, name: n };
+    if (!again && same?.isFile() && same.size === size && Math.abs(same.mtimeMs - time) < 2500) return { done: true, name: n };
     const tag = crypto.createHash('sha1').update(`${n}|${size}|${time}`).digest('hex').slice(0, 12), part = path.join(dir, `.~${tag}.parcial`);
     const old = this.busy.get(part); if (old) await old.stop();
     const had = await fsp.stat(part).catch(() => null);
-    // The last block may be there without having been checked: it comes again.
-    const from = had ? Math.max(0, Math.floor(had.size / BLOCK) - 1) * BLOCK : 0;
+    // Blocks come in any order, so behind the end there may be gaps: it goes back as far as one could be.
+    // One that was closed properly has none.
+    const from = !had ? 0 : this.clean.get(part) === had.size ? had.size : Math.max(0, Math.floor(had.size / BLOCK) - AHEAD) * BLOCK; this.clean.delete(part);
     if (await this.free() < size - from + 2e9) throw new Fail('No cabe en el disco del PC.');
     const file = await fsp.open(part, had ? 'r+' : 'w+'); await file.truncate(from);
     const put = new Put(this, { file, part, dir, name: n, size, time, from }); this.busy.set(part, put); return put;
@@ -108,17 +109,20 @@ export class Disk {
 async function weigh(dir) { let n = 0; for (const e of await fsp.readdir(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) n += await weigh(p); else if (e.isFile()) n += (await fsp.stat(p)).size; } return n; }
 
 class Put {
-  constructor(disk, o) { Object.assign(this, o); this.disk = disk; this.got = this.from; this.sure = this.from; this.chain = Promise.resolve(); this.open = true; this.moved = Date.now(); }
+  constructor(disk, o) { Object.assign(this, o); this.disk = disk; this.sure = this.from; this.bits = new Map(); this.chain = Promise.resolve(); this.open = true; this.moved = Date.now(); }
   /** Everything in its order, one thing after another. */
   queue(f) { const p = this.chain.then(() => { if (!this.open) throw new Fail('Se ha parado.', true); return f(); }); this.chain = p.catch(() => {}); return p; }
-  write(at, bytes) { return this.queue(async () => { if (at !== this.got || at + bytes.length > this.size) throw new Fail('Se ha perdido un trozo.', true); await this.file.write(bytes, 0, bytes.length, at); this.got += bytes.length; this.moved = Date.now(); }); }
+  /** Inside a block the pieces come in order; the blocks, in any. */
+  write(at, bytes) { return this.queue(async () => {
+    const b = Math.floor(at / BLOCK) * BLOCK, k = this.bits.get(b) || { got: 0, ok: false }; if (!(at >= this.sure) || k.ok || b >= this.sure + AHEAD * BLOCK || at !== b + k.got || k.got + bytes.length > BLOCK || at + bytes.length > this.size) throw new Fail('Se ha perdido un trozo.', true);
+    await this.file.write(bytes, 0, bytes.length, at); k.got += bytes.length; this.bits.set(b, k); this.moved = Date.now(); }); }
   /** Reads the block back from the disk and compares it with what the phone says that it sent. */
   check(at, len, hash) {
     return this.queue(async () => {
-      if (at !== this.sure || at + len !== this.got || len > BLOCK) throw new Fail('Se ha perdido un trozo.', true);
+      const k = this.bits.get(at); if (!k || k.ok || k.got !== len || len !== Math.min(BLOCK, this.size - at)) throw new Fail('Se ha perdido un trozo.', true);
       const b = Buffer.allocUnsafe(len); let n = 0; while (n < len) { const r = await this.file.read(b, n, len - n, at + n); if (!r.bytesRead) break; n += r.bytesRead; }
-      if (n !== len || crypto.createHash('sha256').update(b).digest('base64') !== hash) { this.got = at; await this.file.truncate(at); throw new Fail('Un trozo ha llegado mal.', true); }
-      this.sure = at + len; return this.sure;
+      if (n !== len || crypto.createHash('sha256').update(b).digest('base64') !== hash) { this.bits.delete(at); throw new Fail('Un trozo ha llegado mal.', true); }
+      k.ok = true; k.len = len; for (let x; (x = this.bits.get(this.sure))?.ok;) { this.bits.delete(this.sure); this.sure += x.len; } return this.sure;
     });
   }
   end() {
@@ -129,5 +133,5 @@ class Put {
       return place(this.part, this.dir, this.name);
     });
   }
-  async stop() { if (!this.open) return; await this.chain; if (!this.open) return; this.open = false; this.disk.busy.delete(this.part); await this.file.close().catch(() => {}); }
+  async stop() { if (!this.open) return; await this.chain; if (!this.open) return; this.open = false; this.disk.busy.delete(this.part); await this.file.truncate(this.sure).then(() => this.disk.clean.set(this.part, this.sure), () => {}); await this.file.close().catch(() => {}); }
 }

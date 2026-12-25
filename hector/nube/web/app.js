@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.4';
+const MINE = '1.4.1';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -87,6 +87,13 @@ function arrived(r) {
   talk = []; minis.clear(); state = 'out'; seen = ''; if (r.wait) return waiting(); if (r.look) return look(r); if (r.again) return form(false);
   mem.set('token', null); me = null; pass = undefined; form(!!link.code && !mem.get('name'));
 }
+async function pushOn() {
+  try {
+    if (await Notification.requestPermission() !== 'granted') return note('No has dado permiso. Se cambia en Ajustes › Notificaciones › HRF Nube.', true); const g = await navigator.serviceWorker.ready, old = await g.pushManager.getSubscription(); if (old) await old.unsubscribe();
+    const p = await g.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: un(me.vapid) }), a = await line.ask({ op: 'avisame', sub: p.toJSON() }); me.push = a.push; note(a.sent ? 'Activado. Te llega uno de prueba ahora.' : 'Activado, pero el de prueba no ha salido.', !a.sent);
+  } catch (e) { note(e.no || 'No se han podido activar los avisos en este aparato.', true); } if (seen === 'files') files(); else if (seen === 'people') people();
+}
+async function pushOff() { try { me.push = (await line.ask({ op: 'avisame' })).push; const g = await navigator.serviceWorker.ready, s = await g.pushManager.getSubscription(); if (s) await s.unsubscribe(); note('Avisos quitados.'); } catch (e) { note(why(e), true); } people(); }
 function status() { const s = $('#way'); s.textContent = !line || !line.ready ? 'Sin conexión' : line.straight() ? 'Directo' : 'Conectado'; s.className = line && line.ready ? 'ok' : ''; }
 
 // ---- folders
@@ -126,6 +133,7 @@ function files(loading) {
   const more = all ? all.more : rest.length > many;
   page(
     ...asked.map(a => el('div', { class: 'ask' }, el('span', {}, el('b', {}, a.name), ' quiere entrar desde ' + a.device), el('button', { class: 'yes', onclick: () => say(a, true) }, 'Aceptar'), el('button', { onclick: () => say(a, false) }, 'No'))),
+    me.boss && !cur && me.vapid && !me.push && 'PushManager' in window && 'Notification' in window && Notification.permission !== 'denied' && !mem.get('nopush') && el('div', { class: 'ask' }, el('span', {}, `Que el ${device} te avise cuando alguien quiera entrar.`), el('button', { class: 'yes', onclick: pushOn }, 'Activar avisos'), el('button', { onclick: () => { mem.set('nopush', '1'); files(); } }, 'Ahora no')),
     me.low > 0 && !cur && el('div', { class: 'ask' }, el('span', {}, `Queda poco sitio en el disco: ${size(me.low)}.`), el('button', { class: 'yes', onclick: people }, 'Ver')),
     ...(cur && cur.split('/')[0] !== me.home ? [] : pick ? [] : hints.map(hintCard)),
     canFace && me.face === false && !mem.get('noface') && el('div', { class: 'ask blue' }, el('span', {}, '¿Entrar con ', el('b', {}, FACE), ' la próxima vez?'), el('button', { class: 'yes', onclick: faceOn }, 'Sí'), el('button', { onclick: () => { mem.set('noface', '1'); files(); } }, 'No')),
@@ -138,6 +146,7 @@ function files(loading) {
     loading ? el('div', { class: 'spin' }) : list.length ? el('div', { class: 'days' }, dirs.length ? el('div', { class: 'list' }, ...dirs.map(row)) : null, ...body) : el('p', { class: 'soft mid' }, show_ ? 'No hay nada de esto aquí.' : 'Todavía no hay nada aquí.'),
     more && el('button', { class: 'big dim', onclick: () => all ? whole(all.more) : (many += 240, files()) }, 'Ver más'),
     !pick && !cur && me.faces && el('button', { class: 'link', onclick: () => enrol() }, me.known ? 'Ya te reconozco en las fotos' : 'Reconocerme en las fotos'),
+    !pick && !cur && el('button', { class: 'link', onclick: trySpeed }, 'Probar velocidad'),
     el('button', { class: 'link', onclick: leave }, `Salir (${me.name})`));
 }
 // Small pictures come only when they are about to be seen, four at a time, and are kept while the app is open.
@@ -235,7 +244,7 @@ const ROLES = { dueño: 'Dueño', acceso: 'Ve todas las carpetas', equipo: 'Su c
 async function people() {
   seen = 'people'; let list = [], mine = '', disk = null; try { const r = await line.ask({ op: 'people' }); list = r.people; mine = r.me; disk = r.disk; } catch (e) { return note(why(e), true); }
   if (seen !== 'people') return;
-  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), disk && box(el('b', {}, `Quedan ${size(disk.free)} de ${size(disk.all)}`), el('progress', { max: disk.all, value: disk.all - disk.free, 'aria-label': 'Espacio ocupado del disco' }), disk.free < 20e9 && el('p', { class: 'bad' }, 'Queda poco sitio. Borra algo y vacía la papelera, o pon otro disco.')), big('Añadir persona', add), me.boss && el('button', { class: 'big dim', onclick: trash }, 'Papelera'),
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), disk && box(el('b', {}, `Quedan ${size(disk.free)} de ${size(disk.all)}`), el('progress', { max: disk.all, value: disk.all - disk.free, 'aria-label': 'Espacio ocupado del disco' }), disk.free < 20e9 && el('p', { class: 'bad' }, 'Queda poco sitio. Borra algo y vacía la papelera, o pon otro disco.')), big('Añadir persona', add), me.vapid && 'PushManager' in window ? el('button', { class: 'link', onclick: me.push ? pushOff : pushOn }, me.push ? 'Avisos activados. Quitar' : 'Activar avisos en este ' + device) : null, me.boss && el('button', { class: 'big dim', onclick: trash }, 'Papelera'),
     el('div', { class: 'list' }, ...list.map(p => el('div', { class: 'item who' }, el('i', { class: p.on ? 'on' : 'off' }), el('span', {}, el('b', {}, p.name), el('small', {}, ROLES[p.role] + (p.devices.length ? ' · ' + p.devices.join(', ') : '')), el('small', {}, `Ocupa ${size(p.used || 0)}${p.limit ? ' de ' + size(p.limit) : ''}`), p.limit ? el('progress', { max: p.limit, value: Math.min(p.used, p.limit), 'aria-label': 'Espacio usado' }) : null),
       p.role !== 'dueño' && el('select', { 'aria-label': `Límite de ${p.name}`, onchange: e => act('limit', { id: p.id, gb: +e.target.value }) }, ...[...new Set([0, 5, 10, 25, 50, 100, 250, 500, 1000, Math.round((p.limit || 0) / 1e9)])].sort((a, b) => a - b).map(g => el('option', { value: g, selected: g * 1e9 === (p.limit || 0) }, g ? `Límite: ${size(g * 1e9)}` : 'Sin límite'))),
       p.id !== mine && p.role !== 'dueño' && el('button', { class: 'chip', onclick: () => act('role', { id: p.id, role: p.role === 'acceso' ? 'equipo' : 'acceso' }) }, p.role === 'acceso' ? 'Solo lo suyo' : 'Dar acceso a todo'),
@@ -289,6 +298,8 @@ async function show(i) {
       if (k === 'video') stop(); const b = await whole(); if (over) return; if (k === 'video') body.replaceChildren(el('p', {}, 'Listo para guardar.')); await give(b); } catch (e) { if (e.name !== 'AbortError') fail(e); }
   } }, `Guardar ${k === 'video' ? 'original ' : ''}en este ${here}${k === 'video' ? ` (${size(i.s)})` : ''}`);
   if (k !== 'video') { try { let first = null; if (k === 'doc' && me.finds) { try { first = await line.ask({ op: 'mini', path, big: true }); } catch (e) { /* none */ } if (over) return; }
+    if (k === 'foto' && me.finds && i.s > 4e5) { let q = null; try { q = await line.ask({ op: 'mini', path, big: true }); } catch (e) { /* the whole one, then */ } if (over) return;
+      if (q && q.b) { body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); const real = el('button', { class: 'chip', onclick: async () => { real.disabled = true; try { const b = await whole(); if (over) return; url = URL.createObjectURL(b); body.replaceChildren(el('img', { src: url, alt: i.n, onerror: () => { body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); note('Este aparato no puede enseñar la original, pero sí guardarla.'); } })); real.remove(); } catch (e) { fail(e); } } }, `Ver original (${size(i.s)})`); foot.append(real, el('button', { class: 'big', onclick: async () => { try { const b = await whole(); if (over) return; body.replaceChildren(el('img', { src: 'data:image/jpeg;base64,' + q.b, alt: i.n })); await give(b); } catch (e) { if (e.name !== 'AbortError') fail(e); } } }, 'Guardar en este ' + here)); return; } }
     const b = await whole(); if (over) return; url = URL.createObjectURL(b); const top = !first ? null : first.b ? el('img', { class: 'first', src: 'data:image/jpeg;base64,' + first.b, alt: 'Primera página' }) : first.t ? lines(first.t) : null; body.replaceChildren(...(top ? [top] : []), k === 'foto' ? el('img', { src: url, alt: i.n, onerror: async () => { let r = null; try { r = await line.ask({ op: 'mini', path }); } catch (e) { /* no small one */ } if (!over) body.replaceChildren(...(r && r.b ? [el('img', { src: 'data:image/jpeg;base64,' + r.b, alt: i.n })] : []), el('p', { class: 'soft' }, 'Este aparato no puede enseñarla entera, pero sí guardarla.')); } }) : /\.pdf$/i.test(i.n) && !apple && !android ? el('p', {}, el('a', { href: url, target: '_blank', class: 'big' }, 'Abrir el PDF')) : el('p', {}, top ? 'Para verlo entero, ábrelo.' : 'Listo. Guárdalo o ábrelo con otra app.')); foot.append(el('button', { class: 'big', onclick: () => give(b) }, `${k === 'doc' && (apple || android) ? 'Abrir o guardar' : 'Guardar en este ' + here}`)); } catch (e) { fail(e); } return; }
   let v = { light: 0 }; if (me.finds) try { v = await line.ask({ op: 'ver', path }); } catch (e) { return fail(e); } if (over) return;
   const fast = el('button', { class: 'chip', onclick: () => play(true) }, 'Ver rápido'), real = el('button', { class: 'chip', onclick: () => play(false) }, `Ver original (${size(i.s)})`), press = l => { fast.setAttribute('aria-pressed', String(l)); real.setAttribute('aria-pressed', String(!l)); };
@@ -405,7 +416,7 @@ async function chosen(list) {
   const priv = o => o.p.split('/')[0] === home; to ||= mem.get('auto') === '0' && priv(opts[0]) ? opts[0] : AUTO;
   const box = el('div', { class: 'list', role: 'radiogroup', 'aria-label': 'Dónde guardarlo' }), what = el('div', { class: 'list' }), tell = el('p', { class: 'soft', 'aria-live': 'polite' }), ok = el('button', { class: 'big', disabled: true, onclick: () => {
     d.close(); const at = key(to); mem.set('auto', to.auto ? null : '0'); if (!to.auto) mem.set('recent', JSON.stringify([at, ...recent().filter(p => p !== at)].slice(0, 3)));
-    rows.forEach(r => jobs.push({ f: r.f, path: to.p, make: to.auto ? [r.kind || 'Otros'] : to.make ? [to.make] : [], got: 0, state: 'wait' })); goOn();
+    launch(rows.map(r => ({ f: r.f, path: to.p, make: to.auto ? [r.kind || 'Otros'] : to.make ? [to.make] : [] })));
   } }, 'Guardar ' + many);
   let touched = false; const choose = o => { touched = true; to = add(o, true); draw(); }, draw = () => {
     box.replaceChildren(...opts.map(o => el('button', { class: 'item tick' + (o === to ? ' sel' : ''), role: 'radio', 'aria-checked': String(o === to), onclick: () => { touched = true; to = o; draw(); } }, el('em', {}, o === to ? '✓' : ''), el('i', { class: 'dir' }), el('span', {}, el('b', {}, o.auto ? 'Mi carpeta' : o.make || o.p.split('/').pop()), el('small', {}, o.auto ? 'Separado por iPhone, dron, Osmo…' : o.idea && o.n ? `${way_(o.p)} · ya hay ${o.n} de ese mismo día` : o.idea ? `Te propongo una carpeta nueva en ${way_(o.p)}` : o.make ? `Carpeta nueva en ${way_(o.p)}` : way_(o.p))))));
@@ -421,21 +432,22 @@ async function chosen(list) {
   const groups = [...new Set(rows.map(r => r.kind))];
   what.replaceChildren(...groups.map(k => { const g = rows.filter(r => r.kind === k), s = el('select', { 'aria-label': 'Con qué se ha grabado', onchange: () => g.forEach(r => { r.kind = s.value; }) }, ...(k ? [] : [el('option', { value: '' }, '¿Con qué se ha grabado?')]), ...['iPhone', 'Osmo', 'Dron', 'iPad', 'Android', 'Fotos', 'Otros'].map(o => el('option', { value: o, selected: o === k }, o))); return el('div', { class: 'item' }, el('span', {}, el('b', {}, g.length === 1 ? '1 archivo' : g.length + ' archivos')), s); }));
   ok.disabled = full;
-  if (!me.finds || full) return; let plan; try { plan = await line.ask({ op: 'plan', rows: rows.map(r => ({ w: r.when, la: r.lat, lo: r.lon, k: /\.(pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp|pages|numbers|key)$/i.test(r.f.name) ? 'doc' : /^video/.test(r.f.type) || vid(r.f.name) ? 'video' : 'foto' })) }, undefined, 60000); } catch (e) { return; } if (!d.open || full) return; const g = plan.groups;
+  if (!me.finds || full) return; let plan; try { plan = await line.ask({ op: 'plan', rows: rows.map(r => ({ w: r.when, la: r.lat, lo: r.lon, k: /\.(pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp|pages|numbers|key)$/i.test(r.f.name) ? 'doc' : /^video/.test(r.f.type) || vid(r.f.name) ? 'video' : 'foto' })), shared: cur.split('/')[0] === 'Compartida' }, undefined, 60000); } catch (e) { return; } if (!d.open || full) return; const g = plan.groups;
   // One day alone is only an idea among the others; a day of everybody's, or several groups, are worth sorting.
   if (g.length === 1 && !(g[0].shared && g[0].sub)) { if (g[0].i.length < rows.length * 0.7 || g[0].doc) return; const q = g[0], o = add({ p: q.path, ...(q.make ? { make: q.make } : {}) }, true); o.n = q.n || 0; o.idea = true; if (!touched && to.auto && q.n && priv(o)) to = o; draw(); return; }
-  if (!g.length || touched) return; tidyUp(d, rows, plan, () => { d.close(); goOn(); });
+  if (!g.length || touched) return; tidyUp(d, rows, plan, l => { d.close(); launch(l); });
 }
 /** Several days, papers, or a day of everybody's: a place for each group, seen and accepted before anything is sent. */
 function tidyUp(d, rows, plan, done) {
   const old = [...d.childNodes], g = plan.groups.map(x => ({ ...x, on: true, with: x.shared ? null : false, foto_: true, video_: true, to: { p: x.shared ? me.home : x.path, make: x.shared ? x.title : x.make } })), tot = k => g.reduce((n, x) => n + (x[k] || 0), 0), kindOf = i => plan.kinds[i];
   plan.kinds = {}; rows.forEach((r, i) => { plan.kinds[i] = /^video/.test(r.f.type) || vid(r.f.name) ? 'video' : 'foto'; });
   const list = el('div', { class: 'list' }), ok = el('button', { class: 'big', onclick: () => {
-    const put = (i, path, make) => jobs.push({ f: rows[i].f, path, make, got: 0, state: 'wait' }), auto = i => put(i, me.home, [rows[i].kind || 'Otros']);
-    for (const x of g) if (x.id) shush.add(x.id); for (const x of g) for (const i of x.i) { if (x.with && x[kindOf(i) + '_']) put(i, x.path, x.sub ? [kindOf(i) === 'video' ? 'Vídeos' : 'Fotos'] : []); else if (x.on) put(i, x.to.p, x.to.make ? [x.to.make] : []); else auto(i); } plan.loose.forEach(auto); done();
+    const all_ = [], put = (i, path, make) => all_.push({ f: rows[i].f, path, make }), auto = i => put(i, me.home, [rows[i].kind || 'Otros']);
+    for (const x of g) if (x.id) shush.add(x.id); for (const x of g) for (const i of x.i) { if (x.with && (x.doc || x[kindOf(i) + '_'])) put(i, x.path, x.sub ? [x.doc ? 'Archivos' : kindOf(i) === 'video' ? 'Vídeos' : 'Fotos'] : []); else if (x.ask) x.doc ? put(i, me.home, ['Documentos']) : auto(i); else if (x.on) put(i, x.to.p, x.to.make ? [x.to.make] : []); else auto(i); } plan.loose.forEach(auto); done(all_);
   } }, 'Organízalo');
   const draw = () => { ok.disabled = g.some(x => x.shared && x.with === null); list.replaceChildren(...g.map(x => {
     if (x.shared) { const t = k => x[k] ? el('button', { class: 'chip', 'aria-pressed': String(x[k + '_']), onclick: () => { x[k + '_'] = !x[k + '_']; draw(); } }, `${x[k + '_'] ? '✓ ' : ''}${k === 'foto' ? count(x.foto) : count(0, x.video)}`) : null;
+      if (x.ask) return el('div', { class: 'grp' }, el('b', {}, count(x.foto, x.video, x.doc) + (x.doc ? '' : ' sin fecha')), el('p', {}, x.doc ? '' : 'Pasa con las de WhatsApp. ', x.i.length === 1 ? '¿Es de ' : '¿Son de ', el('b', {}, x.title), '?'), el('div', { class: 'two' }, el('button', { class: 'big ' + (x.with === true ? '' : 'dim'), 'aria-pressed': String(x.with === true), onclick: () => { x.with = true; draw(); } }, 'Sí, con lo de todos'), el('button', { class: 'big ' + (x.with === false ? '' : 'dim'), 'aria-pressed': String(x.with === false), onclick: () => { x.with = false; draw(); } }, 'No, a mi carpeta')));
       return el('div', { class: 'grp' }, el('b', {}, `${count(x.foto, x.video)} del ${x.when}`), el('p', {}, 'Hay una carpeta de todos: ', el('b', {}, x.title), x.others ? `. ${x.others} ya ${/ y /.test(x.others) ? 'han' : 'ha'} puesto lo suyo.` : '.', ' ¿Pones lo tuyo con lo de todos?'), x.with && x.foto && x.video ? el('div', { class: 'chips' }, t('foto'), t('video')) : null,
         el('div', { class: 'two' }, el('button', { class: 'big ' + (x.with === true ? '' : 'dim'), 'aria-pressed': String(x.with === true), onclick: () => { x.with = true; draw(); } }, 'Con lo de todos'), el('button', { class: 'big ' + (x.with === false ? '' : 'dim'), 'aria-pressed': String(x.with === false), onclick: () => { x.with = false; draw(); } }, 'Solo para mí'))); }
     return el('div', { class: 'grp' + (x.on ? ' sel' : '') }, el('button', { class: 'item tick' + (x.on ? ' sel' : ''), role: 'checkbox', 'aria-checked': String(x.on), onclick: () => { x.on = !x.on; draw(); } }, el('em', {}, x.on ? '✓' : ''), el('i', { class: 'dir' }), el('span', {}, el('b', {}, x.to.make || x.to.p.split('/').pop()), el('small', {}, `${count(x.foto, x.video, x.doc)} · ${x.to.make ? 'carpeta nueva en ' : ''}${way_(x.to.p)}`))), el('button', { class: 'link', onclick: () => picker(p => { x.to = { p }; x.on = true; draw(); }, (p, n) => { x.to = { p, make: n }; x.on = true; draw(); }) }, 'Cambiar carpeta'));
@@ -456,40 +468,79 @@ function picker(done, make) {
     box.replaceChildren(...[p && el('button', { class: 'item', onclick: () => go(p.split('/').slice(0, -1).join('/')) }, el('span', {}, '‹ Subir')), ...dirs.map(i => el('button', { class: 'item', onclick: () => go(join(p, i.n)) }, el('i', { class: 'dir' }), el('span', {}, el('b', {}, i.n)))), !dirs.length && el('p', { class: 'soft' }, 'No hay más carpetas dentro.')].filter(Boolean)); };
   d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); go('');
 }
+// Several files at a time, and several blocks of each, over all the ways that there are. The small ones first.
+let paused = false, way1 = '', sentTo = [], flight = 0; const free = [], lanesOf = () => way1 === 'ws' ? ['ws'] : line.ways();
+const rest = ms => new Promise(r => setTimeout(r, ms));
 async function goOn() {
-  if (running || state !== 'in' || !jobs.some(j => j.state === 'wait')) return bars(); running = sending = true; awake(true);
-  while (jobs.some(j => j.state === 'wait')) {
-    if (state !== 'in' || !line.ready) { await new Promise(r => setTimeout(r, 1000)); if (state === 'out') break; bars(); continue; }
-    const j = jobs.find(x => x.state === 'wait'); j.state = 'go';
+  if (running || paused || state !== 'in' || !jobs.some(j => j.state === 'wait')) return bars(); running = sending = true; awake(true); bars();
+  const total = jobs.reduce((n, j) => n + (j.state === 'wait' ? j.f.size - j.got : 0), 0);
+  if (total > 2.5e8 && !jobs.asked) { jobs.asked = true; bars.note = 'Buscando el camino más rápido…'; bars(); try { const t = await speeds(1500); way1 = t.puente > 1.4 * Math.max(t.uno, t.varios) && Math.max(...jobs.map(j => j.f.size)) < 4e9 ? 'ws' : ''; const secs = total / Math.max(t.uno, t.varios, way1 ? t.puente : 0, 1); bars.note = ''; if (secs > 1500 && !await slow(total, secs, t.casa)) { paused = true; running = sending = false; awake(false); return bars(); } } catch (e) { bars.note = ''; } }
+  else if (total > 2e7) await line.widen();
+  const one = async () => { for (;;) {
+    const j = jobs.filter(x => x.state === 'wait').sort((x, y) => x.f.size - y.f.size)[0]; if (!j || state === 'out') return;
+    if (state !== 'in' || !line.ready) { await rest(1000); bars(); continue; }
+    j.state = 'go';
     try { await send(j); j.state = 'done'; j.got = j.f.size; j.f = { name: j.f.name, size: j.f.size }; }
-    catch (e) { if (j.stop) j.state = 'stop'; else if (e.cut || (e.again && (j.tries = (j.tries || 0) + 1) < 20)) { j.state = 'wait'; await new Promise(r => setTimeout(r, 1500)); } else { j.state = 'bad'; j.why = e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'El móvil ya no deja leer este archivo. Elígelo otra vez.' : why(e); } }
+    catch (e) { if (j.stop) j.state = 'stop'; else if (e.cut || (e.again && (j.tries = (j.tries || 0) + 1) < 20)) { j.state = 'wait'; await rest(1500); if (line.ready && line.straight() && way1 !== 'ws') line.widen(); } else { j.state = 'bad'; j.why = e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'El móvil ya no deja leer este archivo. Elígelo otra vez.' : why(e); } }
     bars();
-  }
-  running = sending = false; awake(false); bars(); setTimeout(askHints, 6000); setTimeout(askHints, 30000); if (!jobs.some(j => j.state === 'bad')) setTimeout(() => { if (!running && !jobs.some(j => j.state !== 'done' && j.state !== 'stop')) { jobs.length = 0; bars(); } }, 9000); if (seen === 'files') open(cur);
+  } };
+  await Promise.all([one(), one(), one()]);
+  running = sending = false; jobs.asked = false; way1 = ''; line && line.unlane(); awake(false); bars(); setTimeout(askHints, 6000); setTimeout(askHints, 30000); if (!jobs.some(j => j.state === 'bad')) setTimeout(() => { if (!running && !paused && !jobs.some(j => j.state !== 'done' && j.state !== 'stop')) { jobs.length = 0; bars(); } }, 9000); if (seen === 'files') open(cur);
 }
+/** One block at a time on each way, so that inside a block everything comes in order. */
+const taken = new Set(); async function lane() { const t = Date.now(); for (;;) { const w = lanesOf().find(x => !taken.has(x)); if (w && flight < 6) { taken.add(w); flight++; return w; } if (Date.now() - t > 90000) throw { cut: true }; await rest(8); } }
 async function send(j) {
-  const f = j.f, way = line.best(), r = await line.ask({ op: 'put', path: j.path, make: j.make, name: f.name, size: f.size, time: f.lastModified }, way);
-  if (r.done) return; let at = r.from, bad = null; const flying = [], PIECE = way === 'dc' ? 65000 : 524288, AHEAD = way === 'dc' ? 4e6 : 2e6; j.got = at; j.t0 = Date.now(); j.b0 = at;
-  while (at < f.size) {
-    const len = Math.min(BLOCK, f.size - at), b = new Uint8Array(await f.slice(at, at + len).arrayBuffer()); if (b.length !== len) throw { no: 'No se ha podido leer el archivo.' };
-    const hash = crypto.subtle.digest('SHA-256', b).then(h => btoa(String.fromCharCode(...new Uint8Array(h))));
-    for (let i = 0; i < len; i += PIECE) {
-      if (j.stop || bad) break; const wait = Date.now(); while (line.load(way) > AHEAD) { if (Date.now() - wait > 40000) throw { cut: true }; await new Promise(x => setTimeout(x, 15)); }
-      await line.piece(r.id, at + i, b.subarray(i, Math.min(len, i + PIECE)), way);
-    }
-    if (j.stop) { line.tell({ op: 'stop', id: r.id }, way); throw { stop: true }; } if (bad) throw bad;
-    const p = line.ask({ op: 'sum', id: r.id, at, len, hash: await hash }, way, 120000).then(x => { j.got = x.sure; bars(); }).catch(e => { bad ||= e; }); flying.push(p); at += len; if (flying.length > 1) await flying.shift();
+  const f = j.f, r = await line.ask({ op: 'put', path: j.path, make: j.make, name: f.name, size: f.size, time: f.lastModified, mode: j.mode }, line.best(), 60000);
+  if (r.done) return; let at = r.from, bad = null, sure = r.from; j.got = j.b0 = at; const flying = new Set();
+  while (at < f.size && !bad && !j.stop) {
+    // Never farther ahead than what the PC keeps open for one file.
+    while (at - sure >= 6 * BLOCK && !bad && !j.stop) await rest(15); if (bad || j.stop) break;
+    const way = await lane(), from = at, len = Math.min(BLOCK, f.size - at), PIECE = way === 'ws' ? 524288 : 65000, AHEAD = way === 'ws' ? 2e6 : 3e6; at += len; let held = true; const loose = () => { if (held) { held = false; taken.delete(way); } };
+    try {
+      const b = new Uint8Array(await f.slice(from, from + len).arrayBuffer()); if (b.length !== len) throw { no: 'No se ha podido leer el archivo.' };
+      const hash = crypto.subtle.digest('SHA-256', b).then(h => btoa(String.fromCharCode(...new Uint8Array(h))));
+      for (let i = 0; i < len; i += PIECE) { if (j.stop || bad) break; const t = Date.now(); while (line.load(way) > AHEAD) { if (Date.now() - t > 40000) throw { cut: true }; await rest(4); } await line.piece(r.id, from + i, b.subarray(i, Math.min(len, i + PIECE)), way); }
+      if (j.stop || bad) { loose(); flight--; break; }
+      const p = line.ask({ op: 'sum', id: r.id, at: from, len, hash: await hash }, way, 120000).then(x => { sure = Math.max(sure, x.sure); j.got = Math.min(f.size, j.got + len); sentTo.push([Date.now(), len]); bars(); }).catch(e => { bad ||= e; }).finally(() => { flight--; flying.delete(p); }); flying.add(p); loose();
+    } catch (e) { loose(); flight--; bad ||= e; }
   }
-  await Promise.all(flying); if (bad) throw bad; await line.ask({ op: 'end', id: r.id }, way, 120000);
+  await Promise.all([...flying]); if (j.stop) { line.tell({ op: 'stop', id: r.id }, line.best()); throw { stop: true }; } if (bad) throw bad; await line.ask({ op: 'end', id: r.id }, line.best(), 120000);
 }
 function bars() {
   const b = $('#jobs'), live = jobs.filter(j => j.state === 'go' || j.state === 'wait'), done = jobs.filter(j => j.state === 'done').length, bad = jobs.filter(j => j.state === 'bad'); if (!jobs.length) { b.hidden = true; return; } b.hidden = false;
-  const now = jobs.find(j => j.state === 'go'), left = live.reduce((n, j) => n + j.f.size - j.got, 0), all = jobs.reduce((n, j) => n + j.f.size, 0), secs = now && now.t0 ? (Date.now() - now.t0) / 1000 : 0, speed = secs > 2 && now.got > now.b0 ? (now.got - now.b0) / secs : bars.v || 0; if (speed) bars.v = speed;
-  b.replaceChildren(...[live.length ? el('b', {}, `Guardando ${done + 1} de ${jobs.length}`) : el('b', {}, bad.length ? `Guardados ${done}. Han fallado ${bad.length}.` : `Guardado en el PC: ${done === 1 ? '1 archivo' : done + ' archivos'}`),
-    live.length ? el('progress', { max: all || 1, value: all - left }) : null, live.length ? el('small', {}, !line.ready ? 'Sin conexión. Sigo en cuanto vuelva.' : `Faltan ${size(left)}` + (speed ? ` · ${lapse(left / speed)}` : '')) : null,
+  const left = live.reduce((n, j) => n + j.f.size - j.got, 0), all = jobs.reduce((n, j) => n + j.f.size, 0), now = Date.now(); sentTo = sentTo.filter(x => now - x[0] < 20000); const span = sentTo.length > 2 ? (now - sentTo[0][0]) / 1000 : 0, speed = span > 2 ? sentTo.slice(1).reduce((n, x) => n + x[1], 0) / span : 0;
+  b.replaceChildren(...[live.length ? el('b', {}, paused ? `En espera: ${live.length === 1 ? '1 archivo' : live.length + ' archivos'}` : `Guardando ${Math.min(jobs.length, done + 1)} de ${jobs.length}`) : el('b', {}, bad.length ? `Guardados ${done}. Han fallado ${bad.length}.` : `Guardado en el PC: ${done === 1 ? '1 archivo' : done + ' archivos'}`),
+    live.length ? el('progress', { max: all || 1, value: all - left }) : null, live.length ? el('small', {}, paused ? 'Deja la app abierta. Cuando tengas wifi, pulsa Seguir.' : bars.note || (!line || !line.ready ? 'Sin conexión. Sigo en cuanto vuelva.' : `Faltan ${size(left)}` + (speed ? ` · ${lapse(left / speed)} · ${size(speed)}/s` : ''))) : null,
     ...bad.slice(0, 3).map(j => el('small', { class: 'bad' }, `${j.f.name}: ${j.why}`)),
-    live.length ? el('button', { class: 'chip', onclick: () => { if (confirm('¿Parar? Lo que ya está guardado se queda.')) jobs.forEach(j => { if (j.state === 'wait') j.state = 'stop'; j.stop = true; }); } }, 'Parar') : el('button', { class: 'chip', onclick: () => { jobs.length = 0; bars(); } }, 'Vale')].filter(Boolean));
+    paused && live.length ? el('button', { class: 'chip yes', onclick: () => { paused = false; jobs.asked = false; goOn(); } }, 'Seguir') : null,
+    live.length ? el('button', { class: 'chip', onclick: () => { if (confirm('¿Parar? Lo que ya está guardado se queda.')) { jobs.forEach(j => { if (j.state === 'wait') j.state = 'stop'; j.stop = true; }); paused = false; bars(); } } }, 'Parar') : el('button', { class: 'chip', onclick: () => { jobs.length = 0; bars(); } }, 'Vale')].filter(Boolean));
 }
+setInterval(() => { if (running) bars(); }, 3000);
+/** Bytes a second of each way, sending things that the PC throws away. */
+async function pace(ways, ms) {
+  const { id } = await line.ask({ op: 'mide' }), junk = crypto.getRandomValues(new Uint8Array(65000)), end = Date.now() + ms;
+  await Promise.all(ways.map(async w => { while (Date.now() < end) { if (line.load(w) > 1.5e6) { await rest(4); continue; } await line.piece(id, 0, junk, w); } })); const t = Date.now(); while (ways.some(w => line.load(w) > 0) && Date.now() - t < 4000) await rest(10); await rest(250);
+  const r = await line.ask({ op: 'mide', id }); return r.ms > 50 ? r.got / r.ms * 1000 : 0;
+}
+async function speeds(ms) { const o = { uno: 0, varios: 0, puente: 0, casa: false }; if (line.straight()) { o.casa = await line.home(); o.uno = await pace(['dc'], ms); const w = await line.widen(); if (w.length > 1) o.varios = await pace(w, ms); } if (!o.casa) o.puente = await pace(['ws'], ms); line.ask({ op: 'medido', ...o }).catch(() => {}); return o; }
+/** A long wait is known before it begins. */
+function slow(total, secs, casa) { return new Promise(yes => { let v = false; const d = el('dialog', {}, el('h2', {}, `Tardará unas ${lapse(secs).replace(/^(\d+) min$/, '$1 minutos').replace(/^1,0 horas/, '1 hora')}`.replace('unas ' + Math.round(secs / 60) + ' minutos', 'unos ' + Math.round(secs / 60) + ' minutos')), el('p', {}, casa ? `Son ${size(total)}. Estás en el wifi de casa: acércate al router y prueba otra vez.` : `Son ${size(total)}. Si estás con datos móviles, los gastas de tu tarifa. En casa con el wifi va mucho más rápido.`), el('p', { class: 'soft' }, 'Hay que dejar la app abierta hasta que acabe.'), el('button', { class: 'big', onclick: () => { d.close(); } }, casa ? 'Esperar' : 'Esperar al wifi'), el('button', { class: 'big dim', onclick: () => { v = true; d.close(); } }, 'Enviar ahora')); d.addEventListener('close', () => { d.remove(); yes(v); }); document.body.append(d); d.showModal(); }); }
+async function trySpeed() {
+  if (running) return note('Espera a que acabe lo que se está enviando.', true); const box = el('div', {}, el('div', { class: 'spin' }), el('p', {}, 'Probando… Son unos segundos.')), d = el('dialog', {}, el('h2', {}, 'Probar velocidad'), box, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cerrar')); d.addEventListener('close', () => { d.remove(); if (!running) line.unlane(); }); document.body.append(d); d.showModal();
+  try { const t = await speeds(2500), v = Math.max(t.uno, t.varios, t.puente), mb = Math.round(v * 8 / 1e6); if (!d.open) return;
+    box.replaceChildren(el('h1', {}, `${size(v)} por segundo`), el('p', {}, t.casa ? 'Vas directo al PC por el wifi de casa.' : t.uno ? 'Vas directo al PC, por internet.' : 'Vas por el puente de internet.'), el('p', {}, `10 GB tardarían ${lapse(1e10 / v)}.`), el('p', { class: 'soft' }, t.casa ? (mb < 150 ? 'Para una casa es poco: acércate al router.' : 'Va bien.') : mb < 60 ? 'Con esta conexión, lo grande mejor en casa.' : 'Va bien.'), el('small', { class: 'soft' }, `Un canal ${size(t.uno)}/s · varios ${size(t.varios)}/s · puente ${size(t.puente)}/s`)); } catch (e) { box.replaceChildren(el('p', { class: 'bad' }, why(e))); }
+}
+/** What is there already, before sending anything: one question for all. */
+async function twice(put) {
+  let l; try { l = (await line.ask({ op: 'hay', rows: put.map(p => ({ p: p.path, m: p.make, n: p.f.name, s: p.f.size })) }, undefined, 60000)).list; } catch (e) { return put; }
+  // The iPhone gives some photos a name of its own, always the same: that is not a repeated name.
+  l = l.filter(x => x.k !== 'nombre' || !/^(image|imagen|photo|video|trim[.\w-]*|full\w*)\.\w+$/i.test(put[x.i].f.name)); if (!l.length) return put; const same = l.filter(x => x.k !== 'nombre'), other = l.filter(x => x.k === 'nombre'), drop = l.filter(x => x.k !== 'otro').length > 0 && l.every(x => x.k === 'otro' || x.drop), at = [...new Set(same.filter(x => x.k === 'otro').map(x => x.at))], num = n => n === 1 ? '1 archivo' : n + ' archivos';
+  return new Promise(yes => { let v = null; const mode = m => () => { v = m; d.close(); }, names = l.slice(0, 3).map(x => put[x.i].f.name).join(', ') + (l.length > 3 ? '…' : '');
+    const d = el('dialog', {}, el('h2', {}, same.length ? (put.length === 1 ? 'Este archivo ya está guardado' : `${same.length} de estos ${put.length} ya ${same.length === 1 ? 'está guardado' : 'están guardados'}`) : 'Ya hay otro con ese nombre'), el('p', { class: 'soft' }, names), at.length ? el('p', {}, `Ya lo tienes en ${at.slice(0, 2).map(way_).join(' y en ')}${at.length > 2 ? ' y en otras carpetas' : ''}.`) : '', other.length ? el('p', {}, same.length ? `Y ${num(other.length)} se ${other.length === 1 ? 'llama' : 'llaman'} igual que otro, pero ${other.length === 1 ? 'es distinto' : 'son distintos'}: no se ${other.length === 1 ? 'salta' : 'saltan'}.` : 'Se llaman igual, pero no son el mismo archivo.') : '',
+      same.length ? el('button', { class: 'big', onclick: mode('salta') }, put.length === 1 ? 'No volver a ponerlo' : 'Saltar los repetidos') : '', el('button', { class: 'big' + (same.length ? ' dim' : ''), onclick: mode('copia') }, same.length ? 'Guardar otra copia' : 'Guardar los dos'), drop ? el('button', { class: 'big dim', onclick: mode('cambia') }, 'Reemplazar') : '', el('button', { class: 'link', onclick: () => d.close() }, 'Cancelar'));
+    d.addEventListener('close', () => { d.remove(); if (!v) return yes([]); const by = new Map(l.map(x => [x.i, x])); yes(put.filter((p, i) => { const x = by.get(i); if (!x) return true; if (v === 'salta') { if (x.k !== 'nombre') return false; p.mode = 'copia'; return true; } p.mode = v === 'cambia' && x.k !== 'otro' ? 'cambia' : 'copia'; return true; })); }); document.body.append(d); d.showModal(); });
+}
+async function launch(put) { note('Mirando si ya están…'); put = await twice(put); for (const p of put) jobs.push({ got: 0, state: 'wait', ...p }); if (put.length) { note('Voy.'); goOn(); } else note('No hay nada nuevo que enviar.'); }
 async function awake(on) { try { if (on) lock = await navigator.wakeLock.request('screen'); else if (lock) { lock.release(); lock = null; } } catch (e) { /* the phone does not offer it */ } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) awake(true); });
 addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
