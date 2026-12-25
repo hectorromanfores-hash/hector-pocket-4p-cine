@@ -13,7 +13,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.0';
+export const VERSION = '1.1';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -104,7 +104,7 @@ export class Cloud {
     try { const k = crypto.createPublicKey({ key: Buffer.from(String(m.key), 'base64url'), format: 'der', type: 'spki' }); if (k.asymmetricKeyType !== 'ec' || k.asymmetricKeyDetails.namedCurve !== 'prime256v1') throw 0; } catch { throw new Fail('Este aparato no lo permite.'); }
     d.face = { id: text(m.id, 400), key: String(m.key) }; await this.save();
   }
-  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, asks: u.role === 'dueño' ? this.asks() : undefined }; }
+  me(u) { return { in: true, name: u.name, role: u.role, home: u.folder, boss: u.role === 'dueño', asks: u.role === 'dueño' ? this.asks() : undefined }; }
   async token(m, l) {
     const h = sha(m.token); for (const u of this.data.users) for (const d of u.devices) if (same(d.h, h)) {
       if (d.ok) {
@@ -166,11 +166,24 @@ export class Cloud {
     const base = '', p = String(m.path ?? '').split('/').filter(Boolean).join('/'), first = p.split('/')[0], team = u.role === 'equipo';
     if (team && first && first !== u.folder && first !== SHARED) throw new Fail('Esa carpeta no existe.');
     if (team && !first && m.op !== 'ls' && ['mkdir', 'put', 'ren', 'get'].includes(m.op)) throw new Fail('Entra antes en tu carpeta o en Compartida.');
+    if (['move', 'del', 'trash', 'back', 'purge'].includes(m.op)) {
+      if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');
+      const list = Array.isArray(m.paths) ? m.paths.slice(0, 2000).map(x => String(x).split('/').filter(Boolean).join('/')) : [], ids = Array.isArray(m.ids) ? m.ids.slice(0, 5000) : [];
+      for (const x of list) if (!x || this.fixed(x)) throw new Fail(`«${x || 'Nube'}» no se puede borrar ni mover: la usa la app.`);
+      // One that fails does not stop the others: what was done and what was not is said at the end.
+      const each = async (a, f) => { let n = 0, no = ''; for (const x of a) try { await f(x); n++; } catch (e) { if (!(e instanceof Fail)) console.error(m.op, e.message); no ||= e instanceof Fail ? e.message : 'El PC tiene abierto alguno de esos archivos. Ciérralo y prueba otra vez.'; } return { n, bad: no }; };
+      let out = {};
+      if (m.op === 'move') { out = await each(list, x => this.disk.move(x, p)); if (out.n) this.say(`${u.name} ha movido ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'} a «${p || 'Nube'}»`); }
+      if (m.op === 'del') { out = await each(list, x => this.disk.bin(x)); if (out.n) this.say(`${u.name} ha mandado a la papelera ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'}`); }
+      if (m.op === 'back') { out = await each(ids, x => this.disk.back(x)); if (out.n) this.say(`${u.name} ha recuperado ${out.n === 1 ? '1 cosa' : out.n + ' cosas'} de la papelera`); }
+      if (m.op === 'purge') { out = await each(ids, x => this.disk.purge(x)); if (out.n) this.say(`${u.name} ha borrado del todo ${out.n === 1 ? '1 cosa' : out.n + ' cosas'}`); }
+      return m.op === 'move' || m.op === 'del' ? out : { ...out, trash: await this.disk.binned(), free: await this.disk.free() };
+    }
     switch (m.op) {
       case 'ls': { const list = await this.disk.list(base, p); return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
       case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
       case 'ren': {
-        const top = !base && !p.includes('/'); if (top && (p.toLowerCase() === SHARED.toLowerCase() || this.data.users.some(x => x.folder.toLowerCase() === p.toLowerCase()))) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
+        if (this.fixed(p)) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
         return { name: await this.disk.rename(base, p, m.name) };
       }
       case 'put': {
@@ -187,6 +200,8 @@ export class Cloud {
     }
     throw new Fail('Actualiza HRF Nube.');
   }
+  /** The top folders that the app itself needs: everybody's and each person's. */
+  fixed(p) { const k = p.toLowerCase(); return k === SHARED.toLowerCase() || this.data.users.some(x => x.folder.toLowerCase() === k); }
   mine(l, id) { const x = this.puts.get(id); if (!x || x.line !== l) throw new Fail('Se ha cortado. Sigo por donde iba.', true); return x; }
   bytes(l, b) { if (b.length < 14) return; const x = this.puts.get(b.readUInt32BE(1)); if (x?.line === l) x.put.write(b.readDoubleBE(5), b.subarray(13)).catch(() => {}); }
 

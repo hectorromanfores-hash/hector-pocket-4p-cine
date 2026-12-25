@@ -8,7 +8,7 @@ const device = /iPad/.test(navigator.userAgent) || (apple && !/iPhone/.test(navi
 const size = b => b < 1e3 ? b + ' B' : b < 1e6 ? Math.round(b / 1e3) + ' KB' : b < 1e9 ? (b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',') + ' MB' : (b / 1e9).toFixed(b < 1e11 ? 1 : 0).replace('.', ',') + ' GB';
 const lapse = s => !isFinite(s) ? '' : s < 60 ? 'menos de 1 minuto' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1).replace('.', ',') + ' horas';
 
-let pass, link = null, line = null, me = null, cur = '', items = [], state = 'wait', asked = [], sending = false, lock = null, seen = '';
+let pick = null, pass, link = null, line = null, me = null, cur = '', items = [], state = 'wait', asked = [], sending = false, lock = null, seen = '';
 function readLink(t) { const m = /(?:^|#)([a-z0-9]{24})\.([\w-]{22})(?:\.([a-z0-9]{16}))?$/.exec(String(t).trim()); return m && { room: m[1], mark: m[2], code: m[3] || '' }; }
 
 // ---- pages
@@ -85,24 +85,54 @@ function status() { const s = $('#way'); s.textContent = !line || !line.ready ? 
 
 // ---- folders
 const join = (a, b) => a ? a + '/' + b : b;
-async function open(path) { cur = path; seen = 'files'; files(true); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path) return; items = r.list; files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
+async function open(path) { if (path !== cur) pick = null; cur = path; seen = 'files'; files(true); try { const r = await line.ask({ op: 'ls', path }); if (cur !== path) return; items = r.list; files(); } catch (e) { if (cur !== path) return; if (e.no && path !== '') { note(why(e), true); return open(''); } if (e.no) note(why(e), true); } }
 function files(loading) {
   if (seen !== 'files' || !me) return; if (loading) items = [];
   const parts = cur.split('/').filter(Boolean);
   const crumbs = el('nav', {}, el('button', { onclick: () => open('') }, 'Nube'), ...parts.flatMap((p, i) => [el('span', {}, '›'), el('button', { onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
-  const rows = items.map(i => el('button', { class: 'item', onclick: () => i.d ? open(join(cur, i.n)) : show(i) }, el('i', { class: i.d ? 'dir' : pic(i.n) ? 'img' : vid(i.n) ? 'vid' : 'doc' }), el('span', {}, el('b', {}, i.n), i.d ? !cur && el('small', {}, i.n === me.home ? 'Tu carpeta' : i.n === 'Compartida' ? 'De todos' : '') : el('small', {}, size(i.s)))));
+  const boss = me.boss, on = i => pick && pick.has(i.n);
+  const rows = items.map(i => el('button', { class: 'item' + (on(i) ? ' sel' : ''), 'aria-pressed': pick ? String(!!on(i)) : null, onclick: () => pick ? (on(i) ? pick.delete(i.n) : pick.add(i.n), files()) : i.d ? open(join(cur, i.n)) : show(i) }, pick && el('em', {}, on(i) ? '✓' : ''), el('i', { class: i.d ? 'dir' : pic(i.n) ? 'img' : vid(i.n) ? 'vid' : 'doc' }), el('span', {}, el('b', {}, i.n), i.d ? !cur && el('small', {}, i.n === me.home ? 'Tu carpeta' : i.n === 'Compartida' ? 'De todos' : '') : el('small', {}, size(i.s)))));
   page(
     ...asked.map(a => el('div', { class: 'ask' }, el('span', {}, el('b', {}, a.name), ' quiere entrar desde ' + a.device), el('button', { class: 'yes', onclick: () => say(a, true) }, 'Aceptar'), el('button', { onclick: () => say(a, false) }, 'No'))),
     canFace && me.face === false && !mem.get('noface') && el('div', { class: 'ask blue' }, el('span', {}, '¿Entrar con ', el('b', {}, FACE), ' la próxima vez?'), el('button', { class: 'yes', onclick: faceOn }, 'Sí'), el('button', { onclick: () => { mem.set('noface', '1'); files(); } }, 'No')),
     el('header', { class: 'bar' }, crumbs, me.role === 'dueño' && el('button', { class: 'chip', onclick: people }, 'Personas')),
-    el('div', { class: 'two' }, big(cur ? 'Guardar aquí' : 'Guardar en mi carpeta', () => $('#pick').click()), big('Nueva carpeta', () => cur || me.role !== 'equipo' ? fresh() : note('Entra antes en tu carpeta o en Compartida.'), 'dim')),
-    cur && cur !== me.home && cur !== 'Compartida' && el('button', { class: 'link', onclick: rename }, 'Cambiar el nombre de esta carpeta'),
+    pick ? el('div', { class: 'three' }, el('button', { class: 'big', disabled: !pick.size, onclick: () => mover([...pick]) }, 'Mover'), el('button', { class: 'big red', disabled: !pick.size, onclick: () => del([...pick]) }, 'Borrar'), el('button', { class: 'big dim', disabled: pick.size !== 1, onclick: () => rename1([...pick][0]) }, 'Nombre')) : el('div', { class: 'two' }, big(cur ? 'Guardar aquí' : 'Guardar en mi carpeta', () => $('#pick').click()), big('Nueva carpeta', () => cur || me.role !== 'equipo' ? fresh() : note('Entra antes en tu carpeta o en Compartida.'), 'dim')),
+    boss && items.length ? el('div', { class: 'bar' }, el('span', { class: 'soft' }, pick ? (pick.size === 1 ? '1 elegido' : pick.size + ' elegidos') : ''), el('span', {}, pick && el('button', { class: 'chip', onclick: () => { pick = pick.size === items.length ? new Set() : new Set(items.map(i => i.n)); files(); } }, 'Todo'), ' ', el('button', { class: 'chip', onclick: () => { pick = pick ? null : new Set(); files(); } }, pick ? 'Hecho' : 'Elegir'))) : null,
+    !pick && cur && cur !== me.home && cur !== 'Compartida' && el('button', { class: 'link', onclick: rename }, 'Cambiar el nombre de esta carpeta'),
     loading ? el('div', { class: 'spin' }) : rows.length ? el('div', { class: 'list' }, ...rows) : el('p', { class: 'soft mid' }, 'Todavía no hay nada aquí.'),
     el('button', { class: 'link', onclick: leave }, `Salir (${me.name})`));
 }
 function askName(title, value, ok) { const i = el('input', { value, maxlength: 80 }), d = el('dialog', {}, el('form', { method: 'dialog', onsubmit: () => { if (i.value.trim()) ok(i.value.trim()); } }, el('h2', {}, title), i, el('div', { class: 'two' }, el('button', { type: 'button', class: 'big dim', onclick: () => d.close() }, 'Cancelar'), el('button', { class: 'big' }, 'Guardar')))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); i.select(); }
 const fresh = () => askName('Nueva carpeta', '', async n => { try { const r = await line.ask({ op: 'mkdir', path: cur, name: n }); open(join(cur, r.name)); } catch (e) { note(why(e), true); } });
 const rename = () => { const p = cur.split('/'), old = p.pop(); askName('Cambiar el nombre', old, async n => { try { const r = await line.ask({ op: 'ren', path: cur, name: n }); open(join(p.join('/'), r.name)); } catch (e) { note(why(e), true); } }); };
+// ---- only the owner: moving, deleting, the bin
+const told = (r, word) => r.bad ? note((r.n ? `${word}: ${r.n}. ` : '') + r.bad, true) : note(`${word}: ${r.n === 1 ? '1 cosa' : r.n + ' cosas'}.`);
+async function del(names) {
+  if (!confirm(`¿Borrar ${names.length === 1 ? `«${names[0]}»` : names.length + ' cosas'}? Va a la papelera y lo podrás recuperar.`)) return;
+  try { told(await line.ask({ op: 'del', paths: names.map(n => join(cur, n)) }, undefined, 120000), 'En la papelera'); } catch (e) { note(why(e), true); } pick = null; open(cur);
+}
+function rename1(old) {
+  const i = items.find(x => x.n === old), dot = i.d ? -1 : old.lastIndexOf('.'), ext = dot > 0 ? old.slice(dot) : '';
+  askName('Cambiar el nombre', ext ? old.slice(0, dot) : old, async n => { try { await line.ask({ op: 'ren', path: join(cur, old), name: n + ext }); pick = null; } catch (e) { note(why(e), true); } open(cur); });
+}
+function mover(names) {
+  const from = cur, list = el('div', { class: 'list' }), at = el('b', {}), ok = el('button', { class: 'big' }, 'Mover aquí'); let to = '';
+  const d = el('dialog', {}, el('h2', {}, names.length === 1 ? `Mover «${names[0]}» a…` : `Mover ${names.length} cosas a…`), at, list, el('button', { class: 'link', onclick: () => askName('Nueva carpeta', '', async n => { try { const r = await line.ask({ op: 'mkdir', path: to, name: n }); go(join(to, r.name)); } catch (e) { note(why(e), true); } }) }, 'Nueva carpeta aquí'), el('div', { class: 'two' }, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cancelar'), ok));
+  const go = async p => {
+    to = p; at.textContent = p ? 'Nube › ' + p.split('/').join(' › ') : 'Nube'; ok.disabled = p === from; let r; try { r = await line.ask({ op: 'ls', path: p }); } catch (e) { d.close(); return note(why(e), true); } if (to !== p) return;
+    const dirs = r.list.filter(i => i.d && !(p === from && names.includes(i.n)));
+    list.replaceChildren(...[p && el('button', { class: 'item', onclick: () => go(p.split('/').slice(0, -1).join('/')) }, el('span', {}, '‹ Subir')), ...dirs.map(i => el('button', { class: 'item', onclick: () => go(join(p, i.n)) }, el('i', { class: 'dir' }), el('span', {}, el('b', {}, i.n)))), !dirs.length && el('p', { class: 'soft' }, 'No hay carpetas dentro.')].filter(Boolean));
+  };
+  ok.onclick = async () => { ok.disabled = true; try { told(await line.ask({ op: 'move', paths: names.map(n => join(from, n)), path: to }, undefined, 120000), 'Movido'); } catch (e) { note(why(e), true); } d.close(); pick = null; open(from); };
+  d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); go('');
+}
+async function trash(act) {
+  seen = 'trash'; let r; try { r = await line.ask(act && act.op ? act : { op: 'trash' }, undefined, 120000); } catch (e) { return note(why(e), true); } if (seen !== 'trash') return;
+  if (act && act.op) told(r, act.op === 'back' ? 'Recuperado' : 'Borrado del todo'); const t = r.trash, all = t.reduce((n, x) => n + x.s, 0);
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: people }, '‹ Volver')), el('b', {}, 'Papelera')), el('p', { class: 'soft' }, (t.length ? `Ocupa ${size(all)}. ` : 'Está vacía. ') + `En el disco quedan ${size(r.free)}.`),
+    el('div', { class: 'list' }, ...t.map(x => el('div', { class: 'item who' }, el('i', { class: x.d ? 'dir' : 'doc' }), el('span', {}, el('b', {}, x.from.split('/').pop()), el('small', {}, `Estaba en ${x.from.split('/').slice(0, -1).join(' › ') || 'Nube'} · ${size(x.s)} · ${new Date(x.at).toLocaleDateString('es')}`)), el('button', { class: 'chip', onclick: () => trash({ op: 'back', ids: [x.id] }) }, 'Recuperar'), el('button', { class: 'chip red', onclick: () => confirm(`¿Borrar «${x.from.split('/').pop()}» del todo? Ya no se podrá recuperar.`) && trash({ op: 'purge', ids: [x.id] }) }, 'Borrar del todo')))),
+    t.length > 1 && el('button', { class: 'big red', onclick: () => confirm(`¿Vaciar la papelera? Se borran ${t.length} cosas para siempre.`) && trash({ op: 'purge', ids: t.map(x => x.id) }) }, 'Vaciar la papelera'));
+}
 async function say(a, yes) { try { asked = (await line.ask({ op: 'answer', id: a.id, yes })).asks || []; files(); } catch (e) { note(why(e), true); } }
 async function leave() { if (sending) return note('Espera a que acabe de guardar.', true); if (!confirm('¿Salir? Para volver tendrás que poner tu contraseña.')) return; try { await line.ask({ op: 'bye' }); } catch (e) { /* it leaves anyway */ } arrived({ out: true }); }
 
@@ -111,7 +141,7 @@ const ROLES = { dueño: 'Dueño', acceso: 'Ve todas las carpetas', equipo: 'Su c
 async function people() {
   seen = 'people'; let list = [], mine = ''; try { const r = await line.ask({ op: 'people' }); list = r.people; mine = r.me; } catch (e) { return note(why(e), true); }
   if (seen !== 'people') return;
-  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), big('Añadir persona', add),
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), big('Añadir persona', add), me.boss && el('button', { class: 'big dim', onclick: trash }, 'Papelera'),
     el('div', { class: 'list' }, ...list.map(p => el('div', { class: 'item who' }, el('i', { class: p.on ? 'on' : 'off' }), el('span', {}, el('b', {}, p.name), el('small', {}, ROLES[p.role] + (p.devices.length ? ' · ' + p.devices.join(', ') : ''))),
       p.id !== mine && p.role !== 'dueño' && el('button', { class: 'chip', onclick: () => act('role', { id: p.id, role: p.role === 'acceso' ? 'equipo' : 'acceso' }) }, p.role === 'acceso' ? 'Solo lo suyo' : 'Dar acceso a todo'),
       p.id !== mine && el('button', { class: 'chip red', onclick: () => confirm(`¿Quitar a ${p.name}? Ya no podrá entrar. Sus archivos se quedan en el PC.`) && act('kick', { id: p.id }) }, 'Quitar')))));

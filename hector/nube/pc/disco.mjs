@@ -16,6 +16,14 @@ export function clean(name) {
   return t;
 }
 
+/** The same name, or with a number when it is taken: nothing goes over anything. */
+async function place(from, dir, name) {
+  const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+  for (let i = 1; i < 1000; i++) { const n = i === 1 ? name : `${stem} (${i})${ext}`, to = path.join(dir, n); if (fs.existsSync(to)) continue; await fsp.rename(from, to); return n; }
+  throw new Fail('Hay demasiados con ese nombre.');
+}
+const BIN = '.papelera';
+
 export class Disk {
   constructor(root) { this.root = path.resolve(root); this.busy = new Map(); }
   async ready() { await fsp.mkdir(this.root, { recursive: true }); this.real = await fsp.realpath(this.root); }
@@ -44,10 +52,37 @@ export class Disk {
   async rename(base, rel, to) {
     const parts = String(rel).split('/').filter(Boolean); if (!parts.length) throw new Fail('Esa carpeta no se puede cambiar.');
     const from = await this.at(base, rel), n = clean(to), next = path.join(path.dirname(from), n);
-    for (const k of this.busy.keys()) if (k.startsWith(from + path.sep)) throw new Fail('Se está guardando algo ahí. Espera a que acabe.');
+    this.still(from);
     if (next.toLowerCase() !== from.toLowerCase() && fs.existsSync(next)) throw new Fail('Ya hay algo con ese nombre.');
     await fsp.rename(from, next); return n;
   }
+  still(full) { for (const k of this.busy.keys()) if (k === full || k.startsWith(full + path.sep)) throw new Fail('Se está guardando algo ahí. Espera a que acabe.'); }
+
+  // ---- only for the owner
+  async move(rel, to) {
+    const from = await this.at('', rel), dir = await this.at('', to); if (from === this.real) throw new Fail('Eso no se puede mover.');
+    if (!(await fsp.stat(dir)).isDirectory()) throw new Fail('Elige una carpeta.');
+    if (dir === from || dir.startsWith(from + path.sep)) throw new Fail('No se puede meter una carpeta dentro de ella misma.');
+    this.still(from); if (path.dirname(from) === dir) return path.basename(from); return place(from, dir, path.basename(from));
+  }
+  /** Deleting is moving to the bin, with a note of where it was. */
+  async bin(rel) {
+    const from = await this.at('', rel); if (from === this.real) throw new Fail('Eso no se puede borrar.'); this.still(from);
+    const id = Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), dir = path.join(this.real, BIN, id), s = await fsp.stat(from); await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(path.join(dir, 'nota.json'), JSON.stringify({ from: path.relative(this.real, from).split(path.sep).join('/'), at: Date.now(), d: s.isDirectory() ? 1 : 0, s: s.isDirectory() ? await weigh(from) : s.size }));
+    try { await fsp.mkdir(path.join(dir, 'x')); await fsp.rename(from, path.join(dir, 'x', path.basename(from))); } catch (e) { await fsp.rm(dir, { recursive: true, force: true }); throw e; }
+  }
+  async binned() {
+    const top = path.join(this.real, BIN), out = []; for (const id of await fsp.readdir(top).catch(() => [])) { try { out.push({ id, ...JSON.parse(await fsp.readFile(path.join(top, id, 'nota.json'), 'utf8')) }); } catch { /* not one of ours */ } }
+    return out.sort((a, b) => b.at - a.at);
+  }
+  binAt(id) { if (!/^[a-z0-9]{10,30}$/.test(String(id))) throw new Fail('Eso ya no está en la papelera.'); return path.join(this.real, BIN, id); }
+  async back(id) {
+    const dir = this.binAt(id); let n; try { n = JSON.parse(await fsp.readFile(path.join(dir, 'nota.json'), 'utf8')); } catch { throw new Fail('Eso ya no está en la papelera.'); }
+    const parts = n.from.split('/').map(clean), name = parts.pop(), to = path.join(this.real, ...parts); await fsp.mkdir(to, { recursive: true }); const real = await fsp.realpath(to); if (real !== this.real && !real.startsWith(this.real + path.sep)) throw new Fail('Esa carpeta no existe.');
+    await place(path.join(dir, 'x', path.basename(n.from)), real, name); await fsp.rm(dir, { recursive: true, force: true }); return parts.join('/');
+  }
+  async purge(id) { const dir = this.binAt(id); if (!fs.existsSync(path.join(dir, 'nota.json'))) throw new Fail('Eso ya no está en la papelera.'); await fsp.rm(dir, { recursive: true, force: true }); }
   async free() { const s = await fsp.statfs(this.real); return Number(s.bavail) * Number(s.bsize); }
 
   /** Starts, or goes on with, a file. */
@@ -70,6 +105,8 @@ export class Disk {
   }
 }
 
+async function weigh(dir) { let n = 0; for (const e of await fsp.readdir(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) n += await weigh(p); else if (e.isFile()) n += (await fsp.stat(p)).size; } return n; }
+
 class Put {
   constructor(disk, o) { Object.assign(this, o); this.disk = disk; this.got = this.from; this.sure = this.from; this.chain = Promise.resolve(); this.open = true; this.moved = Date.now(); }
   /** Everything in its order, one thing after another. */
@@ -89,14 +126,7 @@ class Put {
       if (this.sure !== this.size) throw new Fail('No ha llegado entero.', true);
       await this.file.sync(); await this.file.close(); this.open = false; this.disk.busy.delete(this.part);
       const when = new Date(Number.isFinite(this.time) && this.time > 0 ? this.time : Date.now()); await fsp.utimes(this.part, when, when).catch(() => {});
-      const dot = this.name.lastIndexOf('.'), stem = dot > 0 ? this.name.slice(0, dot) : this.name, ext = dot > 0 ? this.name.slice(dot) : '';
-      // Never over another file: the new one takes a number.
-      for (let i = 1; i < 1000; i++) {
-        const n = i === 1 ? this.name : `${stem} (${i})${ext}`, to = path.join(this.dir, n);
-        if (fs.existsSync(to)) continue;
-        await fsp.rename(this.part, to); return n;
-      }
-      throw new Fail('Hay demasiados archivos con ese nombre.');
+      return place(this.part, this.dir, this.name);
     });
   }
   async stop() { if (!this.open) return; await this.chain; if (!this.open) return; this.open = false; this.disk.busy.delete(this.part); await this.file.close().catch(() => {}); }

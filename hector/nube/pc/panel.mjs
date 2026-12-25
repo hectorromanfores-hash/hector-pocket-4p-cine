@@ -15,7 +15,7 @@ fs.mkdirSync(home, { recursive: true });
 const book = path.join(home, 'registro.txt'); try { if (fs.statSync(book).size > 2e6) fs.renameSync(book, book + '.viejo'); } catch { /* first time */ }
 const write = (...a) => { try { fs.appendFileSync(book, new Date().toISOString() + ' ' + a.map(String).join(' ') + '\n'); } catch { /* disk full */ } };
 if (win) { console.log = write; console.error = write; }
-process.on('uncaughtException', e => { write('fallo', e.stack); if (e.code === 'EADDRINUSE') process.exit(0); }); process.on('unhandledRejection', e => write('fallo', e?.stack || e));
+process.on('uncaughtException', e => { write('fallo', e.stack); }); process.on('unhandledRejection', e => write('fallo', e?.stack || e));
 
 const ps = (script, env = {}) => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ...env } }).on('error', e => write('powershell', e.message));
 const browse = url => { if (win) spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { windowsHide: true, detached: true, stdio: 'ignore' }).unref(); };
@@ -42,7 +42,8 @@ const server = http.createServer(async (q, a) => {
   const host = q.headers.host === `127.0.0.1:${PORT}`, u = new URL(q.url, url), head = { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" };
   const say = (n, o) => { a.writeHead(n, { ...head, 'Content-Type': 'application/json' }); a.end(JSON.stringify(o)); };
   if (!host) return say(403, {});
-  if (q.method === 'GET' && u.pathname === '/abrir') { browse(url); return say(200, { ok: 'hrf-nube' }); }
+  // From another start of this same program (a web page cannot send this heading): show the page, or give way to a newer one.
+  if (q.method === 'GET' && u.pathname === '/abrir') { if (!q.headers['x-hrf']) return say(403, {}); const v = q.headers['x-hrf']; if (v !== VERSION && cloud.hub) { say(200, { out: true }); await cloud.stop(); return setTimeout(() => process.exit(0), 200); } if (!q.headers['x-quiet']) browse(url); return say(200, { ok: 'hrf-nube' }); }
   if (q.method === 'GET' && FILES[u.pathname]) { const [f, t] = FILES[u.pathname]; a.writeHead(200, { ...head, 'Content-Type': t }); return a.end(u.pathname === '/' ? fs.readFileSync(path.join(here, f), 'utf8').replace('%KEY%', key) : fs.readFileSync(path.join(here, f))); }
   if (q.method !== 'POST' || u.pathname !== '/api' || q.headers['x-nube'] !== key) return say(404, {});
   let t = ''; for await (const c of q) { t += c; if (t.length > 1e5) return say(413, {}); }
@@ -60,9 +61,12 @@ const server = http.createServer(async (q, a) => {
     say(200, { ...extra, version: VERSION, root: cloud.data.root, trouble: cloud.trouble || '', on: cloud.hub.on, free, people: cloud.people(), asks: cloud.asks(), log: cloud.log.slice(0, 30), auto: startsAlone(), now: [...cloud.puts.values()].map(x => ({ user: x.user, name: x.put.name, got: x.put.sure, size: x.put.size })) });
   } catch (e) { say(200, { no: e.code ? 'No se puede usar esa carpeta.' : e.message }); }
 });
+let tries = 0;
 server.on('error', e => {
   if (e.code !== 'EADDRINUSE') { write(e.message); process.exit(1); }
-  // It is already working: just show its page.
-  if (quiet) process.exit(0); http.get(url + 'abrir', r => { r.resume(); r.on('end', () => process.exit(0)); }).on('error', () => process.exit(1));
+  // It is already working: show its page, or take its place if it is another version.
+  http.get(url + 'abrir', { headers: { 'x-hrf': VERSION, ...(quiet ? { 'x-quiet': '1' } : {}) } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => { if (t.includes('"out"') && tries++ < 5) setTimeout(listen, 1500); else process.exit(0); }); }).on('error', () => { if (tries++ < 5) setTimeout(listen, 1500); else process.exit(1); });
 });
-server.listen(PORT, '127.0.0.1', async () => { await cloud.start(); write('abierta', VERSION); if (!quiet) browse(url); if (process.send) process.send('lista'); });
+const listen = () => server.listen(PORT, '127.0.0.1');
+server.on('listening', async () => { await cloud.start(); write('abierta', VERSION); if (!quiet) browse(url); });
+listen();
