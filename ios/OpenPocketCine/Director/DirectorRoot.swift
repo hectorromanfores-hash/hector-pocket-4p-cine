@@ -42,29 +42,42 @@
         }
     }
 
-    /// The Pocket's own monitor, with the way back. A phone gives its whole screen to the picture.
+    /// The Pocket's own monitor, with the way back. The monitor lays itself out on the whole
+    /// window, so over it the button goes where it has nothing: under the status at the left edge.
     private struct PocketOnly: View {
         var leave: () -> Void
         private let roomy = UIDevice.current.userInterfaceIdiom == .pad
 
         var body: some View {
+            let watching = PocketApp.model.shell.monitor != nil
             VStack(spacing: 0) {
                 AppRoot(makeModel: { PocketApp.model })
-                if roomy || PocketApp.model.shell.monitor == nil {
-                    Button {
-                        PocketApp.model.disconnect()
-                        leave()
-                    } label: {
-                        Label("Inicio", systemImage: "house.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .disabled(PocketApp.model.control.isRecording == true)
-                    .opacity(PocketApp.model.control.isRecording == true ? 0.35 : 1)
+                if !watching {
+                    home { Label("Inicio", systemImage: "house.fill").frame(maxWidth: .infinity).padding(.vertical, 12) }
                 }
             }
             .background(Color.black.ignoresSafeArea())
+            .overlay(alignment: .topLeading) {
+                if watching, roomy, PocketApp.model.shell.cover == nil, PocketApp.model.control.isRecording != true {
+                    home {
+                        Label("Inicio", systemImage: "house.fill").padding(.horizontal, 14).frame(height: 44)
+                            .background(.black.opacity(0.65), in: Capsule())
+                    }
+                    .padding(.leading, 12)
+                    .padding(.top, 170)
+                }
+            }
+        }
+
+        private func home<Face: View>(@ViewBuilder _ face: () -> Face) -> some View {
+            Button {
+                PocketApp.model.disconnect()
+                leave()
+            } label: {
+                face().font(.headline).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
         }
     }
 

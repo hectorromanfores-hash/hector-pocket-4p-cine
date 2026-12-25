@@ -31,6 +31,33 @@ final class HRFMenuTests: XCTestCase {
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: "/tmp/hrf-shots/\(name).jpg"))
     }
 
+    /// The way back never covers another button of the Pocket's own screens.
+    @MainActor func testHomeCoversNothing() {
+        continueAfterFailure = true
+        for screen in ["live", "pair", "cameras"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["OPV_UI_REVIEW_SCREEN"] = screen
+            app.launch()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solo la Pocket")).firstMatch.tap()
+            let home = app.buttons["Inicio"]
+            XCTAssertTrue(home.waitForExistence(timeout: 20), screen)
+            for (side, name) in [(UIDeviceOrientation.portrait, "v"), (.landscapeLeft, "h")] {
+                XCUIDevice.shared.orientation = side
+                Thread.sleep(forTimeInterval: 3)
+                shot("tapa-\(screen)-\(name)")
+                XCTAssertTrue(home.isHittable, "\(screen) \(name)")
+                if screen == "live" { XCTAssertTrue(app.buttons["monitor.system.record"].exists) }
+                let mine = home.frame
+                for other in app.buttons.allElementsBoundByIndex where other.label != "Inicio" && other.exists {
+                    let theirs = other.frame
+                    if theirs.width < 600, mine.intersects(theirs) { XCTFail("Inicio tapa \(other.label) en \(screen) \(name)") }
+                }
+            }
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+        }
+    }
+
     /// In and out of the Pocket's monitor, and the first page of adding one to the wall.
     @MainActor func testWays() {
         XCUIDevice.shared.orientation = .portrait
