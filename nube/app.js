@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.2.1';
+const MINE = '1.2.2';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -242,24 +242,31 @@ async function part2(path, total, tick) { const out = []; for (let at = 0; at < 
 // ---- the assistant: speaking or writing
 let talk = [], rec = null, mute = mem.get('mute') === '1', voices = [];
 const speech = window.speechSynthesis; if (speech) { const v = () => { voices = speech.getVoices().filter(x => /^es/i.test(x.lang)).sort((a, b) => /ES/.test(b.lang) - /ES/.test(a.lang)); }; v(); speech.addEventListener?.('voiceschanged', v); }
-function aloud(t) { if (mute || !speech || !t) return; speech.cancel(); const u = new SpeechSynthesisUtterance(t), v = voices.find(x => x.voiceURI === mem.get('voice')) || voices[0]; u.lang = v ? v.lang : 'es-ES'; if (v) u.voice = v; aloud.u = u; speech.speak(u); }
+// The PC makes the voice and this only plays it: the phone's own reader stays silent in some apps. One player, woken by a touch.
+const player = new Audio(); player.preload = 'auto'; let said = '', turnNo = 0;
+const QUIET = (() => { const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); })();
+async function aloud(t, force) {
+  if ((mute && !force) || !t) return; const mine = ++turnNo;
+  if (me && me.voices && me.voices.length) try { const r = await line.ask({ op: 'voz', text: t, voice: mem.get('pcvoice') || undefined }, undefined, 30000); if (mine !== turnNo || seen !== 'find') return; if (said) URL.revokeObjectURL(said); said = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b), c => c.charCodeAt(0))], { type: 'audio/mpeg' })); player.src = said; await player.play(); return; } catch (e) { if (mine !== turnNo) return; if (e && e.name === 'NotAllowedError') return note('Toca «Escuchar» para oírlo.'); if (e && e.name === 'AbortError') return; }
+  if (!speech) return; const u = new SpeechSynthesisUtterance(t), v = voices.find(x => x.voiceURI === mem.get('voice')) || voices[0]; u.lang = v ? v.lang : 'es-ES'; if (v) u.voice = v; aloud.u = u; speech.speak(u);
+}
 function finder() {
   seen = 'find'; const list = el('div', { class: 'talk', 'aria-live': 'polite' }), i = el('input', { placeholder: 'Escribe lo que buscas', enterkeyhint: 'search', autocomplete: 'off' });
   const go = t => { t = t.trim(); if (t) { i.value = ''; turn({ op: 'pide', text: t }, t); } }, mic = el('button', { type: 'button', class: 'micb', 'aria-label': 'Hablar', onclick: () => (rec ? rec.done() : listen()) }, el('i', { class: 'mic' }));
-  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => { hush(); open(cur); } }, '‹ Volver')), el('span', {}, speech && el('button', { class: 'chip', id: 'mute', onclick: () => { mute = !mute; mem.set('mute', mute ? '1' : null); hush(); $('#mute').textContent = mute ? 'Voz: no' : 'Voz: sí'; } }, mute ? 'Voz: no' : 'Voz: sí'), ' ', speech && voices.length > 1 && el('button', { class: 'chip', onclick: pickVoice }, 'Cambiar voz'), ' ', el('button', { class: 'chip', onclick: () => { hush(); talk = []; line.ask({ op: 'olvida' }).catch(() => {}); finder(); } }, 'Empezar'))), list,
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => { hush(); open(cur); } }, '‹ Volver')), el('span', {}, el('button', { class: 'chip', id: 'mute', onclick: () => { mute = !mute; mem.set('mute', mute ? '1' : null); hush(); $('#mute').textContent = mute ? 'Voz: no' : 'Voz: sí'; } }, mute ? 'Voz: no' : 'Voz: sí'), ' ', (me.voices || []).length + voices.length > 1 && el('button', { class: 'chip', onclick: pickVoice }, 'Cambiar voz'), ' ', el('button', { class: 'chip', onclick: () => { hush(); talk = []; line.ask({ op: 'olvida' }).catch(() => {}); finder(); } }, 'Empezar'))), list,
     el('form', { class: 'say', onsubmit: e => { e.preventDefault(); unlock(); go(i.value); } }, i, me.hears && navigator.mediaDevices && window.MediaRecorder && mic, el('button', { class: 'big' }, 'Buscar')));
   finder.go = go; chat();
 }
-const hush = () => { if (speech) speech.cancel(); if (rec) rec.drop(); };
+const quiet = () => { turnNo++; player.pause(); if (speech && speech.speaking) speech.cancel(); }, hush = () => { quiet(); if (rec) rec.drop(); };
 /** Some phones only let an app speak if its first words come from a touch. */
-const unlock = () => { if (speech && !mute && !unlock.ok) { unlock.ok = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speech.speak(u); } };
+const unlock = () => { if (unlock.ok) return; player.src = QUIET; const p = player.play(); if (p) p.then(() => { unlock.ok = true; }, () => {}); };
 function chat() {
   const b = $('.talk'); if (!b) return; const last = talk.length - 1;
   b.replaceChildren(...(talk.length ? [] : [el('p', { class: 'soft' }, 'Prueba: «una foto en la playa del verano pasado», «los vídeos de ayer» o «una instancia para el ayuntamiento».')]), ...talk.flatMap((m, n) => m.u !== undefined ? [el('p', { class: 'me' }, m.u || '…')] : [el('p', { class: 'it' + (m.bad ? ' bad' : '') }, m.busy ? el('span', { class: 'dots' }, 'Buscando…') : m.say),
     m.list && m.list.length ? el('div', { class: 'grid' }, ...m.list.filter(i => i.k !== 'doc').map((i, x) => el('button', { class: 'tile', 'aria-label': i.n, onclick: () => { hush(); show(i); } }, mini(i), i.k === 'video' && el('small', {}, clock(i.l))))) : null,
     m.list && m.list.some(i => i.k === 'doc') ? el('div', { class: 'list' }, ...m.list.filter(i => i.k === 'doc').map(i => el('button', { class: 'item', onclick: () => { hush(); show(i); } }, el('i', { class: 'doc' }), el('span', {}, el('b', {}, i.n), el('small', {}, `${dayOf(i.t)}${i.q ? ' · ' + i.q : ''}`))))) : null,
     m.total > (m.list || []).length ? el('small', { class: 'soft' }, `Enseño ${m.list.length} de ${m.total}. Con otra pista quedarán menos.`) : null, m.learning > 0 && n === last ? el('small', { class: 'soft' }, `El PC aún no ha mirado ${m.learning === 1 ? '1 archivo' : m.learning + ' archivos'}: esos solo los encuentro por nombre y fecha.`) : null,
-    n === last && m.chips && m.chips.length ? el('div', { class: 'chips' }, ...m.chips.map(c => el('button', { class: 'chip', onclick: () => { unlock(); finder.go(c); } }, c))) : null]).filter(Boolean)); const f = b.lastElementChild; if (f && talk.length) f.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    n === last && !m.busy && !m.bad ? el('div', { class: 'chips' }, el('button', { class: 'chip', onclick: () => { unlock(); aloud(m.say, true); } }, 'Escuchar'), ...(m.chips || []).map(c => el('button', { class: 'chip', onclick: () => { unlock(); finder.go(c); } }, c))) : null]).filter(Boolean)); const f = b.lastElementChild; if (f && talk.length) f.scrollIntoView({ block: 'end', behavior: 'smooth' });
 }
 async function turn(o, said, sound) {
   if (turn.on) return; turn.on = true; hush(); const me_ = { u: said }, it = { busy: true }; talk.push(me_, it); if (talk.length > 40) talk = talk.slice(-40); chat();
@@ -270,15 +277,18 @@ async function turn(o, said, sound) {
 }
 /** Listens until the person stops speaking, or touches again. */
 async function listen() {
-  unlock(); if (speech) speech.cancel(); if (turn.on) return; let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { return note(e.name === 'NotAllowedError' ? 'No tengo permiso para el micrófono. Actívalo en los ajustes del ' + device + ', o usa el micro del teclado.' : 'No puedo usar el micrófono. Prueba con el del teclado.', true); }
+  unlock(); if (turn.on) return; quiet(); let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { return note(e.name === 'NotAllowedError' ? 'No tengo permiso para el micrófono. Actívalo en los ajustes del ' + device + ', o usa el micro del teclado.' : 'No puedo usar el micrófono. Prueba con el del teclado.', true); }
   if (seen !== 'find') return s.getTracks().forEach(t => t.stop());
-  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)), m = new MediaRecorder(s, type ? { mimeType: type, audioBitsPerSecond: 48000 } : {}), parts = [], b = $('.micb'); let keep = true, ctx = null, t = 0, spoke = 0, quiet = Date.now(); const t0 = Date.now();
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)), m = new MediaRecorder(s, type ? { mimeType: type, audioBitsPerSecond: 48000 } : {}), parts = [], b = $('.micb'); let keep = true, ctx = null, t = 0, spoke = 0, last = Date.now(); const t0 = Date.now();
   m.ondataavailable = e => { if (e.data.size) parts.push(e.data); }; const end = () => { clearInterval(t); if (m.state !== 'inactive') m.stop(); };
   m.onstop = async () => { s.getTracks().forEach(x => x.stop()); if (ctx) ctx.close().catch(() => {}); rec = null; if (b) b.classList.remove('on'); if (!keep) return; const a = new Uint8Array(await new Blob(parts).arrayBuffer()); if (Date.now() - t0 < 500 || !a.length) return note('Mantente un poco más y habla cuando esté en rojo.'); turn({}, '', a); };
   rec = { done: end, drop: () => { keep = false; end(); } }; m.start(); if (b) b.classList.add('on');
-  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); const an = ctx.createAnalyser(), d = new Uint8Array(an.fftSize = 1024); ctx.createMediaStreamSource(s).connect(an); let floor = 6; t = setInterval(() => { an.getByteTimeDomainData(d); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x - 128)); if (p < floor * 2) floor = floor * 0.95 + p * 0.05; if (p > Math.max(9, floor * 2.5)) { spoke++; quiet = Date.now(); } if ((spoke > 3 && Date.now() - quiet > 1700) || Date.now() - t0 > 25000) end(); }, 80); } catch (e) { t = setInterval(() => { if (Date.now() - t0 > 15000) end(); }, 500); }
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); const an = ctx.createAnalyser(), d = new Uint8Array(an.fftSize = 1024); ctx.createMediaStreamSource(s).connect(an); let floor = 6; t = setInterval(() => { an.getByteTimeDomainData(d); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x - 128)); if (p < floor * 2) floor = floor * 0.95 + p * 0.05; if (p > Math.max(9, floor * 2.5)) { spoke++; last = Date.now(); } if ((spoke > 3 && Date.now() - last > 1700) || Date.now() - t0 > 25000) end(); }, 80); } catch (e) { t = setInterval(() => { if (Date.now() - t0 > 15000) end(); }, 500); }
 }
-function pickVoice() { const d = el('dialog', {}, el('h2', {}, 'Elige una voz'), el('div', { class: 'list' }, ...voices.slice(0, 30).map(v => el('button', { class: 'item', onclick: () => { mem.set('voice', v.voiceURI); const m = mute; mute = false; aloud('Hola, soy tu asistente. ¿Qué buscas?'); mute = m; } }, el('span', {}, el('b', {}, v.name), el('small', {}, v.lang))))), el('button', { class: 'big', onclick: () => d.close() }, 'Vale')); d.addEventListener('close', () => { hush(); d.remove(); }); document.body.append(d); d.showModal(); }
+function pickVoice() {
+  const pc = me.voices || [], hello = 'Hola, soy tu asistente. ¿Qué buscas?', now = () => (pc.length ? mem.get('pcvoice') || pc[0].id : mem.get('voice')), box = el('div', { class: 'list' }), draw = () => box.replaceChildren(...(pc.length ? pc.map(v => [v.id, v.name, '']) : voices.slice(0, 30).map(v => [v.voiceURI, v.name, v.lang])).map(([id, name, more]) => el('button', { class: 'item' + (now() === id ? ' sel' : ''), 'aria-pressed': String(now() === id), onclick: () => { unlock(); mem.set(pc.length ? 'pcvoice' : 'voice', id); draw(); aloud(hello, true); } }, el('span', {}, el('b', {}, name), more && el('small', {}, more)))));
+  draw(); const d = el('dialog', {}, el('h2', {}, 'Elige una voz'), box, el('button', { class: 'big', onclick: () => d.close() }, 'Vale')); d.addEventListener('close', () => { quiet(); d.remove(); }); document.body.append(d); d.showModal();
+}
 
 // ---- sending
 const WHO = [['iPhone', /iPhone/], ['iPad', /iPad \w|iPad Pro|iPad Air/], ['Osmo', /Osmo ?Pocket|DJI Pocket|DJI ?Osmo/i], ['Dron', /DJI (Mini|Air|Mavic|Avata|Neo|Flip)|DJI FC\d{4}|DJIMini|DJIAir|DJIMavic/i]];
