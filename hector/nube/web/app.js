@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.2.2';
+const MINE = '1.2.3';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -247,7 +247,7 @@ const player = new Audio(); player.preload = 'auto'; let said = '', turnNo = 0;
 const QUIET = (() => { const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); })();
 async function aloud(t, force) {
   if ((mute && !force) || !t) return; const mine = ++turnNo;
-  if (me && me.voices && me.voices.length) try { const r = await line.ask({ op: 'voz', text: t, voice: mem.get('pcvoice') || undefined }, undefined, 30000); if (mine !== turnNo || seen !== 'find') return; if (said) URL.revokeObjectURL(said); said = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b), c => c.charCodeAt(0))], { type: 'audio/mpeg' })); player.src = said; await player.play(); return; } catch (e) { if (mine !== turnNo) return; if (e && e.name === 'NotAllowedError') return note('Toca «Escuchar» para oírlo.'); if (e && e.name === 'AbortError') return; }
+  if (me && me.voices && me.voices.length) try { const r = await line.ask({ op: 'voz', text: t, voice: mem.get('pcvoice') || undefined }, undefined, 30000); if (mine !== turnNo || seen !== 'find' || !r.b) return; if (said) URL.revokeObjectURL(said); said = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.b), c => c.charCodeAt(0))], { type: 'audio/mpeg' })); player.src = said; await player.play(); return; } catch (e) { if (mine !== turnNo) return; if (e && e.name === 'NotAllowedError') return note('Toca «Escuchar» para oírlo.'); if (e && e.name === 'AbortError') return; }
   if (!speech) return; const u = new SpeechSynthesisUtterance(t), v = voices.find(x => x.voiceURI === mem.get('voice')) || voices[0]; u.lang = v ? v.lang : 'es-ES'; if (v) u.voice = v; aloud.u = u; speech.speak(u);
 }
 function finder() {

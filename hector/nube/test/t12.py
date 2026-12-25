@@ -66,6 +66,9 @@ try:
     if LLM:
         print('    ',busca(m,'una foto en la playa')); k=m.evaluate("talk.at(-1).list.map(i=>i.p)"); ok('playa, sin lo de otros','Mar/playa1.jpg' in k and not any('secreta' in i for i in k),len(k)); m.wait_for_timeout(1200); m.screenshot(path=N+'/a6.png'); h.click('.find'); print('    ',busca(h,'una foto en la playa')); ok('el dueño sí',any('secreta' in i for i in h.evaluate("talk.at(-1).list.map(i=>i.p)")))
         q=json.loads(urllib.request.urlopen('http://127.0.0.1:8077').read()); ok('escaneo con imagen',any(i['pics'] and 'documento' in i['t'] for i in q))
+    num=lambda: m.evaluate("[talk.at(-1).total,[...new Set(talk.at(-1).list.map(i=>i.k))].sort().join()]"); m.click('text=Empezar')
+    print('    ',busca(m,'Enséñame un vídeo, pero no me acuerdo de la fecha')); ok('sin pistas: todos los vídeos',num()==[2,'video'],num()); print('    ',busca(m,'Enséñame todas las fotos o vídeos que tengo')); ok('todo',num()==[12,'foto,video'],num()); m.wait_for_timeout(1200); m.screenshot(path=N+'/a9.png')
+    print('    ',busca(m,'un vídeo de un dinosaurio')); ok('nunca vacío',num()==[2,'video'],num())
     print('    ',busca(m,'fotos de agosto de 2025')); 
     if not LLM: k=m.evaluate("talk.at(-1).list.map(i=>i.n)"); ok('fechas',k==['playa1.jpg'],k); print('    ',busca(m,'factura del taller')); ok('Word',m.evaluate("talk.at(-1).list.map(i=>i.n)")==['taller.docx'])
     m.wait_for_timeout(2500); ok('contesta con voz',m.evaluate("player.src!==QUIET&&player.src.startsWith('blob:')&&player.duration>1&&player.currentTime>0&&!player.error"),m.evaluate("[player.duration,player.currentTime]")); open(N+'/v.mp3','wb').write(base64.b64decode(ask(m,{'op':'voz','text':'He encontrado tres fotos en la playa. ¿Es alguna de estas?'})['b'])); ok('callar',m.evaluate("(()=>{hush();return player.paused})()"))

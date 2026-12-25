@@ -13,6 +13,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'playa' in u: f.update(tipo='foto',conceptos=[['playa','mar','costa']])
             elif 'instancia' in u: f.update(tipo='doc',conceptos=[['instancia','solicitud'],['ayuntamiento']])
             elif 'vado' in u: r['accion']='afinar'; f['conceptos'].append(['vado'])
+            elif 'no me acuerdo' in u: f.update(tipo='video',conceptos=[['vídeo','grabación'],['no me acuerdo','fecha desconocida']])
+            elif 'todas' in u: f.update(tipo='media',conceptos=[['todas','fotos y vídeos']])
+            elif 'dinosaurio' in u: f.update(tipo='video',conceptos=[['dinosaurio']])
             elif 'ninguna' in u: r['accion']='otras'
             elif 'primera' in u: r.update(accion='abrir',numero=1)
             else: f.update(tipo='',conceptos=[[u]])

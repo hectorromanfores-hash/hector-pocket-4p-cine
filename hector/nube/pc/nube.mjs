@@ -15,7 +15,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.2.2';
+export const VERSION = '1.2.3';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -182,7 +182,8 @@ export class Cloud {
       }
       if (m.op === 'mini') { const c = one(); if (!c.mini) return { wait: true }; const b = await fsp.readFile(eye.small(c.id)).catch(() => null); return b ? { b: b.toString('base64') } : { wait: true }; }
       if (m.op === 'ver') { const c = one(), s = c.ligero === 1 ? await fsp.stat(eye.lite(c.id)).catch(() => null) : null; return { size: c.peso, light: s ? s.size : 0, same: c.ligero === 2, secs: c.dura || 0, k: c.tipo, t: c.hecha }; }
-      if (m.op === 'voz') { const t = text(m.text, 500); if (!t) return {}; if (l.state.speaking) throw new Fail('Un momento.'); l.state.speaking = true; try { return { b: (await this.brain.speak(t, m.voice)).toString('base64') }; } catch (e) { console.error('hablar', e.message); throw new Fail('No he podido decirlo en voz alta.'); } finally { l.state.speaking = false; } }
+      if (m.op === 'voz') { const t = text(m.text, 500); if (!t) return {}; // One after another, and only the last one asked for.
+        const k = l.state.speech = (l.state.speech || 0) + 1, before = l.state.speaking; let free; l.state.speaking = new Promise(r => { free = r; }); await before; if (k !== l.state.speech) { free(); return {}; } try { return { b: (await this.brain.speak(t, m.voice)).toString('base64') }; } catch (e) { console.error('hablar', e.message); throw new Fail('No he podido decirlo en voz alta.'); } finally { free(); } }
       if (m.op === 'olvida') { this.finder.forget(l.state.device); return; }
       if (m.op === 'oye') { if (!this.brain.voice) throw new Fail('El asistente todavía no entiende la voz. Escríbelo.'); const size = Number(m.size); if (!(size > 0 && size < 6e6)) throw new Fail('Es demasiado largo. Dilo más corto.'); const id = this.last = ((this.last || 0) % 4e9) + 1; l.state.voice = { id, b: Buffer.alloc(size), got: 0 }; return { id }; }
       const turn = async t => { const k = l.state.device; if (this.talking?.has(k)) throw new Fail('Un momento, estoy con lo de antes.'); (this.talking ||= new Set()).add(k); try { return await this.finder.ask(k, tops, t); } finally { this.talking.delete(k); } };
