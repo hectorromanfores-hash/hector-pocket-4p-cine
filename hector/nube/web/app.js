@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.4.1';
+const MINE = '1.4.2';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -474,15 +474,15 @@ const rest = ms => new Promise(r => setTimeout(r, ms));
 async function goOn() {
   if (running || paused || state !== 'in' || !jobs.some(j => j.state === 'wait')) return bars(); running = sending = true; awake(true); bars();
   const total = jobs.reduce((n, j) => n + (j.state === 'wait' ? j.f.size - j.got : 0), 0);
-  if (total > 2.5e8 && !jobs.asked) { jobs.asked = true; bars.note = 'Buscando el camino más rápido…'; bars(); try { const t = await speeds(1500); way1 = t.puente > 1.4 * Math.max(t.uno, t.varios) && Math.max(...jobs.map(j => j.f.size)) < 4e9 ? 'ws' : ''; const secs = total / Math.max(t.uno, t.varios, way1 ? t.puente : 0, 1); bars.note = ''; if (secs > 1500 && !await slow(total, secs, t.casa)) { paused = true; running = sending = false; awake(false); return bars(); } } catch (e) { bars.note = ''; } }
-  else if (total > 2e7) await line.widen();
+  if (total > 2.5e8 && !jobs.asked) { jobs.asked = true; bars.note = 'Buscando el camino más rápido…'; bars(); try { const t = await speeds(1500); if (t.varios < 1.15 * t.uno) line.unlane(); way1 = t.puente > 1.4 * Math.max(t.uno, t.varios) && Math.max(...jobs.map(j => j.f.size)) < 4e9 ? 'ws' : ''; const secs = total / Math.max(t.uno, t.varios, way1 ? t.puente : 0, 1); bars.note = ''; if (secs > 1500 && !await slow(total, secs, t.casa)) { paused = true; running = sending = false; awake(false); return bars(); } } catch (e) { bars.note = ''; } }
+  else if (total > 5e6) await line.reach(5000);
   sentTo = [];
   const one = async () => { for (;;) {
     const j = jobs.filter(x => x.state === 'wait').sort((x, y) => x.f.size - y.f.size)[0]; if (!j || state === 'out') return;
     if (state !== 'in' || !line.ready) { await rest(1000); bars(); continue; }
     j.state = 'go';
     try { await send(j); j.state = 'done'; j.got = j.f.size; j.f = { name: j.f.name, size: j.f.size }; }
-    catch (e) { if (j.stop) j.state = 'stop'; else if (e.cut || (e.again && (j.tries = (j.tries || 0) + 1) < 20)) { j.state = 'wait'; await rest(1500); if (line.ready && line.straight() && way1 !== 'ws') line.widen(); } else { j.state = 'bad'; j.why = e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'El móvil ya no deja leer este archivo. Elígelo otra vez.' : why(e); } }
+    catch (e) { if (j.stop) j.state = 'stop'; else if (e.cut || (e.again && (j.tries = (j.tries || 0) + 1) < 20)) { j.state = 'wait'; await rest(1500); if (way1 !== 'ws') await line.reach(5000); } else { j.state = 'bad'; j.why = e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'El móvil ya no deja leer este archivo. Elígelo otra vez.' : why(e); } }
     bars();
   } };
   await Promise.all([one(), one(), one()]);
@@ -523,13 +523,13 @@ async function pace(ways, ms) {
   await Promise.all(ways.map(async w => { while (Date.now() < end) { if (line.load(w) > 1.5e6) { await rest(4); continue; } await line.piece(id, 0, junk, w); } })); const t = Date.now(); while (ways.some(w => line.load(w) > 0) && Date.now() - t < 4000) await rest(10); await rest(250);
   const r = await line.ask({ op: 'mide', id }); return r.ms > 50 ? r.got / r.ms * 1000 : 0;
 }
-async function speeds(ms) { const o = { uno: 0, varios: 0, puente: 0, casa: false }; if (line.straight()) { o.casa = await line.home(); o.uno = await pace(['dc'], ms); const w = await line.widen(); if (w.length > 1) o.varios = await pace(w, ms); } if (!o.casa) o.puente = await pace(['ws'], ms); line.ask({ op: 'medido', ...o }).catch(() => {}); return o; }
+async function speeds(ms) { const o = { uno: 0, varios: 0, puente: 0, casa: false }; line.unlane(); if (await line.reach(12000)) { o.casa = await line.home(); o.uno = await pace(['dc'], ms); const w = await line.widen(); if (w.length > 1) o.varios = await pace(w, ms); } if (!o.casa) o.puente = await pace(['ws'], ms); line.ask({ op: 'medido', ...o, last: line.last }).catch(() => {}); return o; }
 /** A long wait is known before it begins. */
 function slow(total, secs, casa) { return new Promise(yes => { let v = false; const d = el('dialog', {}, el('h2', {}, `Tardará unas ${lapse(secs).replace(/^(\d+) min$/, '$1 minutos').replace(/^1,0 horas/, '1 hora')}`.replace('unas ' + Math.round(secs / 60) + ' minutos', 'unos ' + Math.round(secs / 60) + ' minutos')), el('p', {}, casa ? `Son ${size(total)}. Estás en el wifi de casa: acércate al router y prueba otra vez.` : `Son ${size(total)}. Si estás con datos móviles, los gastas de tu tarifa. En casa con el wifi va mucho más rápido.`), el('p', { class: 'soft' }, 'Hay que dejar la app abierta hasta que acabe.'), el('button', { class: 'big', onclick: () => { d.close(); } }, casa ? 'Esperar' : 'Esperar al wifi'), el('button', { class: 'big dim', onclick: () => { v = true; d.close(); } }, 'Enviar ahora')); d.addEventListener('close', () => { d.remove(); yes(v); }); document.body.append(d); d.showModal(); }); }
 async function trySpeed() {
   if (running) return note('Espera a que acabe lo que se está enviando.', true); const box = el('div', {}, el('div', { class: 'spin' }), el('p', {}, 'Probando… Son unos segundos.')), d = el('dialog', {}, el('h2', {}, 'Probar velocidad'), box, el('button', { class: 'big dim', onclick: () => d.close() }, 'Cerrar')); d.addEventListener('close', () => { d.remove(); if (!running) line.unlane(); }); document.body.append(d); d.showModal();
   try { const t = await speeds(2500), v = Math.max(t.uno, t.varios, t.puente), mb = Math.round(v * 8 / 1e6); if (!d.open) return;
-    box.replaceChildren(el('h1', {}, `${size(v)} por segundo`), el('p', {}, t.casa ? 'Vas directo al PC por el wifi de casa.' : t.uno ? 'Vas directo al PC, por internet.' : 'Vas por el puente de internet.'), el('p', {}, `10 GB tardarían ${lapse(1e10 / v)}.`), el('p', { class: 'soft' }, t.casa ? (mb < 150 ? 'Para una casa es poco: acércate al router.' : 'Va bien.') : mb < 60 ? 'Con esta conexión, lo grande mejor en casa.' : 'Va bien.'), el('small', { class: 'soft' }, `Un canal ${size(t.uno)}/s · varios ${size(t.varios)}/s · puente ${size(t.puente)}/s`)); } catch (e) { box.replaceChildren(el('p', { class: 'bad' }, why(e))); }
+    box.replaceChildren(el('h1', {}, `${size(v)} por segundo`), el('p', {}, t.casa ? 'Vas directo al PC por el wifi de casa.' : t.uno ? 'Vas directo al PC, por internet.' : 'No he podido ir directo al PC: vas dando la vuelta por internet, que es más lento.'), el('p', {}, `10 GB tardarían ${lapse(1e10 / v)}.`), el('p', { class: 'soft' }, t.casa ? (mb < 150 ? 'Para una casa es poco: acércate al router.' : 'Va bien.') : !t.uno ? 'Si estás en casa, mira que el wifi esté encendido y que sea el mismo del PC, y prueba otra vez.' : mb < 60 ? 'Con esta conexión, lo grande mejor en casa.' : 'Va bien.'), el('small', { class: 'soft' }, `Un canal ${size(t.uno)}/s · varios ${size(t.varios)}/s · puente ${size(t.puente)}/s`)); } catch (e) { box.replaceChildren(el('p', { class: 'bad' }, why(e))); }
 }
 /** What is there already, before sending anything: one question for all. */
 async function twice(put) {

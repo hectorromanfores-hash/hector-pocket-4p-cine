@@ -7,7 +7,6 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import ndc from 'node-datachannel';
 
-try { ndc.setSctpSettings({ recvBufferSize: 8 * 1024 * 1024, sendBufferSize: 4 * 1024 * 1024, initialCongestionWindow: 32 }); } catch { /* the usual ones */ }
 const ICE = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 const te = new TextEncoder(), td = new TextDecoder();
 export const json = o => Buffer.concat([Buffer.from([1]), Buffer.from(JSON.stringify(o))]);

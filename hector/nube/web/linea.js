@@ -78,19 +78,23 @@ window.NubeLine = function (bridge, room, mark, on) {
   /** Whether both ends are in the same house: the other end is seen by its address inside the network. */
   async function home() { if (!pc || !straight()) return false; try { const s = await pc.getStats(), all = new Map(); s.forEach(x => all.set(x.id, x)); let y = false; all.forEach(x => { if (x.type === 'candidate-pair' && (x.selected || (x.nominated && x.state === 'succeeded'))) { const a = all.get(x.localCandidateId), b = all.get(x.remoteCandidateId); if (a && b && b.candidateType === 'host' && a.candidateType !== 'srflx') y = true; } }); return y; } catch (e) { return false; } }
 
-  // Tried once the PC knows who this is.
+  // Tried once the PC knows who this is, and again whenever it is lost: without it everything goes the long way round.
+  let known = false, again = 0, missed = 0, last = '';
+  const retry = () => { clearTimeout(again); if (!known || dead || straight()) return; again = setTimeout(() => { if (ready && document.visibilityState === 'visible') direct(); else retry(); }, [1500, 5000, 15000, 40000][Math.min(3, missed)]); };
+  /** Waits a little for the direct way, trying now. */
+  async function reach(ms) { const t = Date.now(); missed = 0; while (!straight() && Date.now() - t < ms) { if (ready) direct(); await new Promise(r => setTimeout(r, 100)); } return straight(); }
   async function direct() {
-    if (straight() || pc || !window.RTCPeerConnection || window.NUBE_BRIDGE_ONLY) return;
+    known = true; if (straight() || pc || !window.RTCPeerConnection || window.NUBE_BRIDGE_ONLY) return;
     const p = pc = new RTCPeerConnection({ iceServers: ICE }), c = p.createDataChannel('nube'); c.binaryType = 'arraybuffer';
-    const over = () => { if (p !== pc) return; const was = !!dc; undirect(); if (was) { fail(); on('way'); } };
-    c.onopen = () => { if (p === pc) { dc = c; on('way'); } }; c.onmessage = e => { heard = Date.now(); if (p === pc) take(new Uint8Array(e.data)); };
+    const over = () => { if (p !== pc) return; const was = !!dc; last = (was ? 'cortado ' : 'no llega ') + p.iceConnectionState; if (!was) missed++; undirect(); if (was) { fail(); on('way'); } retry(); };
+    c.onopen = () => { if (p === pc) { dc = c; missed = 0; on('way'); } }; c.onmessage = e => { heard = Date.now(); if (p === pc) take(new Uint8Array(e.data)); };
     c.onclose = over; p.onconnectionstatechange = () => { if (p.connectionState === 'failed') over(); };
     try {
       await p.setLocalDescription(await p.createOffer());
       await new Promise(r => { if (p.iceGatheringState === 'complete') r(); p.onicegatheringstatechange = () => p.iceGatheringState === 'complete' && r(); setTimeout(r, 2500); });
       if (p === pc) await post(join(new Uint8Array([1]), te.encode(JSON.stringify({ op: 'offer', sdp: p.localDescription.sdp }))), 'ws');
-    } catch (e) { if (p === pc) undirect(); }
-    setTimeout(() => { if (p === pc && !dc) undirect(); }, 20000);
+    } catch (e) { if (p === pc) over(); }
+    setTimeout(() => { if (p === pc && !dc) over(); }, 12000);
   }
   function undirect() { unlane(); const p = pc; pc = dc = null; if (p) try { p.close(); } catch (e) { /* closed */ } }
   function stop() { dead = true; clearInterval(beat); clearTimeout(timer); undirect(); const w = ws; ws = null; if (w) { w.onclose = null; w.close(); } }
@@ -99,5 +103,5 @@ window.NubeLine = function (bridge, room, mark, on) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || dead) return; if (!ws) back(); else if (Date.now() - heard > 25000) { cut('down'); back(); } });
   addEventListener('online', () => { if (!dead) { cut('down'); back(); } });
   call();
-  return { ask, direct, widen, unlane, ways, home, stop, best, straight, load, takers, tell: (o, way) => post(join(new Uint8Array([1]), te.encode(JSON.stringify(o))), way).catch(() => {}), piece(id, at, bytes, way) { const h = new Uint8Array(13), v = new DataView(h.buffer); h[0] = 10; v.setUint32(1, id); v.setFloat64(5, at); return post(join(h, bytes), way); }, get ready() { return ready; } };
+  return { ask, direct, reach, undirect, get last() { return last; }, widen, unlane, ways, home, stop, best, straight, load, takers, tell: (o, way) => post(join(new Uint8Array([1]), te.encode(JSON.stringify(o))), way).catch(() => {}), piece(id, at, bytes, way) { const h = new Uint8Array(13), v = new DataView(h.buffer); h[0] = 10; v.setUint32(1, id); v.setFloat64(5, at); return post(join(h, bytes), way); }, get ready() { return ready; } };
 };

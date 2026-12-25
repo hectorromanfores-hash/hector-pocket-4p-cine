@@ -18,7 +18,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.1';
+export const VERSION = '1.4.2';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -185,7 +185,7 @@ export class Cloud {
     }
     // How fast each way is: what comes is counted and thrown away.
     if (m.op === 'mide') { if (m.id) { const t = l.state.test; l.state.test = null; return t && t.id === m.id ? { got: t.got, ms: t.last - t.first } : { got: 0, ms: 0 }; } const id = this.last = ((this.last || 0) % 4e9) + 1; l.state.test = { id, got: 0, first: 0, last: 0 }; return { id }; }
-    if (m.op === 'medido') { const n = x => Math.round(Number(x) || 0); this.speeds = [{ at: new Date().toISOString().slice(0, 16), uno: n(m.uno), varios: n(m.varios), puente: n(m.puente), casa: !!m.casa, archivo: n(m.file) }, ...(this.speeds || [])].slice(0, 12); return; }
+    if (m.op === 'medido') { const n = x => Math.round(Number(x) || 0); this.speeds = [{ at: new Date().toISOString().slice(0, 16), uno: n(m.uno), varios: n(m.varios), puente: n(m.puente), casa: !!m.casa, fallo: String(m.last || '').slice(0, 40) }, ...(this.speeds || [])].slice(0, 12); return; }
     if (m.op === 'faceon') { await this.faceOn(m, l, u); return; }
     if (['invite', 'answer', 'people', 'kick', 'role', 'limit'].includes(m.op)) {
       if (u.role !== 'dueño') throw new Fail('Eso solo lo puede hacer el dueño.');
