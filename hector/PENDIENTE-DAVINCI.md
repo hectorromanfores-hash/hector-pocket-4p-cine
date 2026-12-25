@@ -70,3 +70,4 @@
 - 15:52 fallo «Salir» olvidaba el aparato y pedía permiso: arreglado en 1.2.1 (enviada a su PC, se releva sola). La app del móvil se renueva sola si el PC dice otra versión (cambiar MINE en app.js y VERSION en nube.mjs a la vez). En su PC: asistente listo, responde 1,1 s, aprende 5,5 s por archivo, nvenc OK.
 - 16:07 no se oía la respuesta en el iPhone: en 1.2.2 la voz la hace el PC con Piper (Elena, Carlos, David) y el móvil la reproduce. Enviada 16:15. Él está fuera de casa; no puede tocar el PC.
 - 16:18 «enséñame un vídeo, no me acuerdo de la fecha» y «todas las fotos o vídeos» decían que no había nada: en 1.2.3 sin pistas lo enseña todo y nunca queda vacío. Enviada.
+- 16:27 HRF Nube 1.2.4: afinado el texto con el que entiende las frases.
