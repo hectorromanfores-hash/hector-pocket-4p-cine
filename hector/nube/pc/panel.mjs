@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Cloud, VERSION } from './nube.mjs';
 import { Brain } from './cerebro.mjs';
+import { Phone } from './movil.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), win = process.platform === 'win32';
 const home = process.env.NUBE_HOME || path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'HRF Nube'), PORT = Number(process.env.NUBE_PORT || 47800), quiet = process.argv.includes('--callado');
@@ -39,7 +40,7 @@ const cache = process.env.NUBE_CACHE || (win ? path.join(process.env.LOCALAPPDAT
 /** DaVinci, and anything else that has the graphics card working, goes first. */
 let looked = 0, taken = false;
 async function busy() {
-  if (!win) return false; if (Date.now() - looked < 15000) return taken; looked = Date.now();
+  if (!win) return false; if (phone.on) { why = 'Copiando las fotos del iPhone'; return true; } if (Date.now() - looked < 15000) return taken; looked = Date.now();
   const out = (f, a) => new Promise(r => execFile(f, a, { windowsHide: true, timeout: 8000 }, (e, t) => r(e ? '' : t)));
   const resolve = /Resolve\.exe/i.test(await out('tasklist.exe', ['/FI', 'IMAGENAME eq Resolve.exe', '/NH'])), room = Number((await out('nvidia-smi.exe', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'])).trim().split('\n')[0]) || 0;
   taken = resolve || (room > 0 && room < (brain.proc ? 1500 : 8500)); why = resolve ? 'DaVinci está abierto' : taken ? 'La gráfica está ocupada' : ''; return taken;
@@ -48,6 +49,7 @@ let why = '';
 // Free the card a few minutes after the last question, or at once when DaVinci opens and nobody is asking.
 setInterval(async () => { if (brain.proc && Date.now() - brain.used > (await busy() ? 60e3 : 300e3)) brain.sleep(); }, 20000);
 const cloud = new Cloud({ home, cache, brain, busy, notify, awake, ...(process.env.NUBE_BRIDGE ? { bridge: process.env.NUBE_BRIDGE } : {}) });
+const phone = new Phone({ here, cache, say: t => cloud.say(t) });
 const key = crypto.randomBytes(18).toString('base64url'), url = `http://127.0.0.1:${PORT}/`;
 const FILES = { '/': ['panel.html', 'text/html; charset=utf-8'], '/panel.js': ['panel.js', 'text/javascript'], '/qrcode.js': ['qrcode.js', 'text/javascript'], '/icono.png': ['icono.png', 'image/png'] };
 const server = http.createServer(async (q, a) => {
@@ -81,7 +83,7 @@ server.on('error', e => {
   http.get(url + 'abrir', { headers: { 'x-hrf': VERSION, ...(quiet ? { 'x-quiet': '1' } : {}) } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => { if (t.includes('"out"') && tries++ < 5) setTimeout(listen, 1500); else process.exit(0); }); }).on('error', () => { if (tries++ < 5) setTimeout(listen, 1500); else process.exit(1); });
 });
 const listen = () => server.listen(PORT, '127.0.0.1');
-server.on('listening', async () => { await cloud.start(); write('abierta', VERSION, 'encendido el PC hace', Math.round(os.uptime() / 60), 'min'); brain.prepare().catch(e => write('preparar', e.message)); const w = setInterval(() => { if (brain.can) { clearInterval(w); check(); } }, 2000); Promise.resolve().catch(e => write('preparar', e.message)); setInterval(report, 60000); setTimeout(report, 5000); freshen(); if (!quiet) browse(url); });
+server.on('listening', async () => { await cloud.start(); write('abierta', VERSION, 'encendido el PC hace', Math.round(os.uptime() / 60), 'min'); brain.prepare().catch(e => write('preparar', e.message)); const w = setInterval(() => { if (brain.can) { clearInterval(w); check(); } }, 2000); Promise.resolve().catch(e => write('preparar', e.message)); setInterval(report, 60000); setTimeout(report, 5000); freshen(); if (win) phone.start(); if (!quiet) browse(url); });
 /** How it is going, in a file beside the program: times and failures, nothing of what people keep. */
 function report() {
   let last = ''; try { last = fs.readFileSync(book, 'utf8').split('\n').slice(-25).join('\n'); } catch { /* nothing yet */ }
