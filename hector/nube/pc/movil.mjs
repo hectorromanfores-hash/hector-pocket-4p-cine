@@ -162,12 +162,14 @@ if ($Copy) {
 if (-not $root) { Say @{ op = 'sin' }; exit 5 }
 if (-not (Beat $root)) { Say @{ op = 'latido'; ok = $false }; exit 5 }
 Say @{ op = 'latido'; ok = $true; done = $done.Count }
+$fresh = $false
 foreach ($whole in $false, $true) {
   $script:seen = 0; $script:new = 0
   try { Walk $root '' } catch { Say @{ op = 'mal'; why = $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber }; exit 5 }
+  if ($script:new) { $fresh = $true }
   Say @{ op = 'fin-vuelta'; entera = $whole; seen = $script:seen; new = $script:new; gone = $gone.Count; folders = $full.Count }
 }
-if ($doubt.Count -and $Round -lt 12) { Say @{ op = 'dudas'; dirs = $doubt }; exit 7 }
+if ($doubt.Count) { Say @{ op = 'dudas'; dirs = $doubt; files = $done.Count }; if ($Round -eq 3 -or ($fresh -and $Round -gt 3)) { Second }; exit 7 }
 [IO.File]::WriteAllLines((Join-Path $Book 'faltan.txt'), [string[]]@($gone.Keys)); $why = @{}; foreach ($k in $gone.Keys) { $why[$k.Split('\')[0]]++ }
 $all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
 $kinds = @{}; $sums = @{}; $rep = 0; $repBytes = 0
@@ -194,7 +196,7 @@ export class Phone {
     const p = this.proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', f, '-To', j.to, '-Copy', j.copy || '', '-Book', this.dir, '-Parent', String(process.pid), ...this.firm(j), '-Round', String(this.round || 0)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let rest = '', err = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8'); p.stderr.on('data', d => { err = (err + d).slice(-1500); });
     p.stdout.on('data', d => { rest += d; const l = rest.split('\n'); rest = l.pop(); for (const x of l) { try { this.hear(JSON.parse(x)); } catch { this.errs.push('? ' + x.slice(0, 200)); } } });
-    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c === 7) this.round = (this.round || 0) + 1; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 7 ? 90e3 : c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
+    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c === 7) this.round = (this.round || 0) + 1; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 7 ? (this.round > 3 ? 300e3 : 60e3) : c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
   }
   /** Another round from the start: what is kept stays, but every folder is looked at again. */
   fresh(j) { const f = path.join(this.dir, 'ronda-' + j.ronda); if (!j.ronda || fs.existsSync(f)) return; fs.mkdirSync(this.dir, { recursive: true }); for (const x of ['hechas.txt', 'bloquean.txt']) fs.rmSync(path.join(this.dir, x), { force: true }); fs.writeFileSync(path.join(this.dir, 'cuentas.txt'), Object.entries(j.cuentas || {}).map(([k, v]) => k + '\t' + v + '\r\n').join('')); fs.writeFileSync(f, ''); }
@@ -206,7 +208,7 @@ export class Phone {
     else if (m.op === 'mal') this.errs.push(`${new Date().toISOString()} ${m.dir || ''} ${m.ext || ''} ${m.why}`);
     else if (m.op === 'dudosa') s.dudosas = { ...s.dudosas, [m.dir]: `${m.saw} / ${m.most}` };
     else if (m.op === 'lleno') s.lleno = true; else if (m.op === 'sin') s.sin = (s.sin || 0) + 1;
-    else if (m.op === 'listo') { s.listo = new Date().toISOString(); this.over = true; this.say?.('Las fotos y vídeos del iPhone ya están copiados'); }
+    else if (m.op === 'listo') { s.listo = new Date().toISOString(); this.over = true; this.say?.(`Del iPhone se han copiado ${s.primera?.files || 0} archivos${s.primera?.gone ? ` y ${s.primera.gone} no han podido pasar` : ''}`); }
     else if (m.op === 'carpeta') { s.carpetas = { ...s.carpetas, [m.dir]: m.files }; } else s[m.op] = { ...m, at: new Date().toISOString() };
     if (this.errs.length > 60) this.errs = this.errs.slice(-40);
   }
