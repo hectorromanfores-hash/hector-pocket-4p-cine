@@ -71,7 +71,7 @@ function OldWay($it, [string]$dir) {
     if ($n -gt 0 -and $n -eq $last) { $same++ } else { $same = 0; if ($n -gt 0) { Say @{ op = 'va'; n = $n } } }
     if ($n -eq $last) { $idle++ } else { $idle = 0 }; $last = $n
     if ($same -ge 4) { try { $x = [IO.File]::Open($f[0], 'Open', 'Read', 'None'); $x.Close(); return $f[0] } catch { } }
-    if ($idle -gt 170) { throw 'no llega nada' }
+    if ($idle -gt 45) { throw 'no llega nada' }
   }
 }
 $script:sure = $null
@@ -84,7 +84,7 @@ function Bring($it, [string]$rel, [string]$name) {
   $sum = ''; $how = 'directo'; $s = $null; $why = ''
   try { $s = [Hrf.Phone]::Open($it, $it.Path); $w = $s.Size(); if ($w -gt 0) { $want = $w }; $sum = $s.Save($part, $tell); $n = (New-Object IO.FileInfo $part).Length; if ($n -eq 0 -or ($want -gt 0 -and $n -ne $want)) { throw ('llegan ' + $n + ' de ' + $want) } }
   catch { $why = $_.Exception.Message; $sum = '' } finally { if ($s) { $s.Close() } }
-  if (-not $sum -and $why -match 'llegan 0 de') { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }; if (Awakes) { throw 'VACIO' } else { throw 'PARADO' } }
+  if (-not $sum -and ($why -match 'llegan 0 de' -or $why -match '8007001E|800700|80042' )) { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }; if (Awakes) { throw 'VACIO' } else { throw 'PARADO' } }
   if (-not $sum) {
     if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }; $how = 'windows'
     try { $f = OldWay $it $dir } catch { throw ($why + ' / ' + $_.Exception.Message) }
@@ -100,7 +100,7 @@ function Bring($it, [string]$rel, [string]$name) {
 }
 $script:seen = 0; $script:new = 0; $script:bad = 0; $script:folders = 0
 function Walk($folder, [string]$rel) {
-  $files = 0; $here = @{}
+  $files = 0; $streak = 0; $here = @{}
   foreach ($it in @($folder.GetFolder.Items())) {
     Alive
     if ($it.IsFolder) { Walk $it $(if ($rel) { $rel + '\' + (Clean $it.Name) } else { Clean $it.Name }); continue }
@@ -108,8 +108,15 @@ function Walk($folder, [string]$rel) {
     if (-not $name) { $script:bad++; $tries['?' + $rel + $files]++; if ($tries['?' + $rel + $files] -ge 3) { $gone['?' + $rel + $files] = 'sin nombre' }; Say @{ op = 'mal'; dir = $rel; why = 'sin nombre: ' + $it.Name }; continue }
     if ($here[$name]) { $here[$name]++; $name = [IO.Path]::GetFileNameWithoutExtension($name) + ' (' + $here[$name] + ')' + [IO.Path]::GetExtension($name) } else { $here[$name] = 1 }
     $key = $rel + '\' + $name; if ($gone[$key]) { continue }
-    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { if (-not $script:sure) { $script:sure = $it }; continue } }
-    try { Bring $it $rel $name; $script:new++ } catch { $m = $_.Exception.Message; if ($m -match 'LLENO') { Say @{ op = 'lleno' }; exit 3 }; if ($m -match 'PARADO') { throw 'el movil no responde' }; $tries[$key]++; if ($m -match 'VACIO') { $script:empty++; Say @{ op = 'vacio'; dir = $rel; ext = [IO.Path]::GetExtension($name); tries = $tries[$key] }; if ($tries[$key] -ge 2) { $gone[$key] = 'vacio' }; continue }; $script:bad++; if ($tries[$key] -ge 4) { $gone[$key] = $m }; Say @{ op = 'mal'; dir = $rel; ext = [IO.Path]::GetExtension($name); why = $m }; if ($script:bad -ge 25 -and $script:new -eq 0) { throw 'demasiados fallos seguidos' } }
+    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { if (-not $script:sure) { $script:sure = $it; $script:beat = Awakes; Say @{ op = 'latido'; ok = $script:beat; dir = $rel } }; continue } }
+    try { Bring $it $rel $name; $script:new++; $streak = 0 } catch { $m = $_.Exception.Message; if ($m -match 'LLENO') { Say @{ op = 'lleno' }; exit 3 }; if ($m -match 'PARADO') {
+      # It answered at the start of this round, so it is this one that blocks it: leave the folder for the next round.
+      if (-not $script:beat) { throw 'el movil no responde' }
+      $gone[$key] = 'bloquea'; $script:empty++; $back = $false; foreach ($w in 1, 2, 5, 10, 20, 40, 60) { Start-Sleep $w; if (Awakes) { $back = $true; break } }
+      Say @{ op = 'bloquea'; dir = $rel; ext = [IO.Path]::GetExtension($name); back = $back; gone = $gone.Count }; if (-not $back) { throw 'el movil no responde tras un archivo' }
+      # Several in a row: the other folders first, this one again in the next round.
+      $streak++; if ($pass -eq 1 -and $streak -ge 6) { $script:late++; return }; continue
+    }; $tries[$key]++; if ($m -match 'VACIO') { $script:empty++; Say @{ op = 'vacio'; dir = $rel; ext = [IO.Path]::GetExtension($name); tries = $tries[$key] }; if ($tries[$key] -ge 2) { $gone[$key] = 'vacio' }; continue }; $script:bad++; if ($tries[$key] -ge 4) { $gone[$key] = $m }; Say @{ op = 'mal'; dir = $rel; ext = [IO.Path]::GetExtension($name); why = $m }; if ($script:bad -ge 25 -and $script:new -eq 0) { throw 'demasiados fallos seguidos' } }
   }
   if ($files) { $script:folders++; Say @{ op = 'carpeta'; dir = $rel; files = $files } }
 }
@@ -131,7 +138,7 @@ if ($Copy) {
 }
 $before = -1; $pass = 0; $stall = 0
 while ($true) {
-  Alive; [Hrf.Phone]::Awake(); $script:seen = 0; $script:new = 0; $script:bad = 0; $script:folders = 0; $script:empty = 0; $script:sure = $null; $p = $null
+  Alive; [Hrf.Phone]::Awake(); $script:seen = 0; $script:new = 0; $script:bad = 0; $script:folders = 0; $script:empty = 0; $script:sure = $null; $script:beat = $true; $p = $null
   try { $p = FindPhone } catch { Say @{ op = 'mal'; why = 'buscar: ' + $_.Exception.Message } }
   if (-not $p) { Say @{ op = 'sin' }; Start-Sleep 30; continue }
   $pass++; Say @{ op = 'vuelta'; n = $pass; done = $done.Count }
@@ -175,6 +182,7 @@ export class Phone {
     if (m.op === 'hecho') { s.files = (s.files || 0) + 1; s.bytes = (s.bytes || 0) + m.n; s[m.how] = (s[m.how] || 0) + 1; if (m.why && (s.windows || 0) < 4) this.errs.push('directo no: ' + m.why); }
     else if (m.op === 'mal') this.errs.push(`${new Date().toISOString()} ${m.dir || ''} ${m.ext || ''} ${m.why}`);
     else if (m.op === 'vacio') { if (m.tries === 1) { s.vacios = { ...s.vacios, [m.dir]: (s.vacios?.[m.dir] || 0) + 1 }; } }
+    else if (m.op === 'bloquea') { this.errs.push(`${new Date().toISOString()} bloquea ${m.dir} ${m.ext} vuelve ${m.back} van ${m.gone}`); }
     else if (m.op === 'lleno') s.lleno = true; else if (m.op === 'sin') s.sin = (s.sin || 0) + 1;
     else if (m.op === 'listo') { s.listo = new Date().toISOString(); this.over = true; this.say?.('Las fotos y vídeos del iPhone ya están copiados'); }
     else if (m.op === 'carpeta') { s.carpetas = { ...s.carpetas, [m.dir]: m.files }; } else s[m.op] = { ...m, at: new Date().toISOString() };
