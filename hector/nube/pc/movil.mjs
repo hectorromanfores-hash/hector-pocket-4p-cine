@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 export const SCRIPT = String.raw`
-param([string]$To, [string]$Copy, [string]$Book, [int]$Parent, [int]$Firm = 0)
+param([string]$To, [string]$Copy, [string]$Book, [int]$Parent, [int]$Firm = 0, [int]$Round = 0)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 function Say($o) { [Console]::Out.WriteLine((ConvertTo-Json -Compress -InputObject $o)); [Console]::Out.Flush() }
@@ -101,9 +101,24 @@ function Bring($it, [string]$rel, [string]$name) {
   Say @{ op = 'hecho'; n = $n; how = $how; why = $why; want = $want; ext = [IO.Path]::GetExtension($name) }
 }
 $script:seen = 0; $script:new = 0; $script:since = 0
+$most = @{}; $counts = Join-Path $Book 'cuentas.txt'; $doubt = @{}
+if ([IO.File]::Exists($counts)) { foreach ($l in [IO.File]::ReadAllLines($counts)) { $p = $l.Split([char]9); if ($p.Length -eq 2 -and [int]$p[1] -gt [int]$most[$p[0]]) { $most[$p[0]] = [int]$p[1] } } }
+# The phone may show a folder half empty: it is asked for again until it says the same twice, no less than it ever said.
+function Listed($folder, [string]$rel) {
+  $was = -1; $best = @(); $saw = @()
+  for ($i = 0; $i -lt 6; $i++) {
+    $l = @($folder.GetFolder.Items()); $ok = @($l | Where-Object { [string]$_.Name }); $blank = $l.Count - $ok.Count; $saw += [string]$l.Count + $(if ($blank) { '-' + $blank } else { '' })
+    if ($ok.Count -gt $best.Count) { $best = $ok }
+    if ($blank -eq 0 -and $l.Count -gt 0 -and $l.Count -eq $was -and $l.Count -ge [int]$most[$rel]) { $doubt.Remove($rel); break }
+    $was = $l.Count; $doubt[$rel] = $saw -join ' '; Start-Sleep -Milliseconds $(if ($i) { 4000 } else { 300 })
+  }
+  if ($best.Count -gt [int]$most[$rel]) { $most[$rel] = $best.Count; [IO.File]::AppendAllText($counts, $rel + [char]9 + $best.Count + [Environment]::NewLine) }
+  if ($doubt[$rel]) { Say @{ op = 'dudosa'; dir = $rel; saw = $doubt[$rel]; most = [int]$most[$rel] } }
+  return $best
+}
 function Walk($folder, [string]$rel) {
   $files = 0; $here = @{}
-  $list = @($folder.GetFolder.Items())
+  $list = @(Listed $folder $rel)
   if (-not $rel -and $gone.Count) { $hit = @{}; foreach ($k in $gone.Keys) { $hit[$k.Split('\')[0]]++ }; $list = @($list | Sort-Object { [int]$hit[[string]$_.Name] }) }
   foreach ($it in $list) {
     Alive
@@ -125,7 +140,7 @@ function Walk($folder, [string]$rel) {
     }
     if ($pend.Count -ge 40 -or $script:since -gt 1500000000) { $script:since = 0; Settle $root }
   }
-  if ($files) { Settle $root; if (-not $full[$rel]) { $full[$rel] = 1; [IO.File]::AppendAllText($ready, $rel + [Environment]::NewLine) }; Say @{ op = 'carpeta'; dir = $rel; files = $files } }
+  if ($files) { Settle $root; if (-not $full[$rel] -and -not $doubt[$rel]) { $full[$rel] = 1; [IO.File]::AppendAllText($ready, $rel + [Environment]::NewLine) }; Say @{ op = 'carpeta'; dir = $rel; files = $files } }
 }
 function Second() {
 $all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
@@ -152,11 +167,12 @@ foreach ($whole in $false, $true) {
   try { Walk $root '' } catch { Say @{ op = 'mal'; why = $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber }; exit 5 }
   Say @{ op = 'fin-vuelta'; entera = $whole; seen = $script:seen; new = $script:new; gone = $gone.Count; folders = $full.Count }
 }
+if ($doubt.Count -and $Round -lt 12) { Say @{ op = 'dudas'; dirs = $doubt }; exit 7 }
 [IO.File]::WriteAllLines((Join-Path $Book 'faltan.txt'), [string[]]@($gone.Keys)); $why = @{}; foreach ($k in $gone.Keys) { $why[$k.Split('\')[0]]++ }
 $all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
 $kinds = @{}; $sums = @{}; $rep = 0; $repBytes = 0
 foreach ($r in $done.Values) { $kinds[[IO.Path]::GetExtension($r[0]).ToLower()]++; if ($sums[$r[2]]) { $rep++; $repBytes += [long]$r[1] } else { $sums[$r[2]] = 1 } }
-Say @{ op = 'primera'; files = $done.Count; bytes = $all; seen = $script:seen; kinds = $kinds; rep = $rep; repBytes = $repBytes; gone = $gone.Count; goneIn = $why }
+Say @{ op = 'primera'; files = $done.Count; bytes = $all; seen = $script:seen; kinds = $kinds; rep = $rep; repBytes = $repBytes; gone = $gone.Count; goneIn = $why; dudosas = $doubt }
 Second
 Say @{ op = 'listo' }
 `;
@@ -168,24 +184,27 @@ export class Phone {
   look() {
     let j = null; try { j = JSON.parse(fs.readFileSync(path.join(this.here, 'iphone.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { /* nothing asked */ }
     if (!j?.on || !j.to) { if (this.proc) this.proc.kill(); this.on = false; return; }
-    const id = JSON.stringify(j); if (this.id !== id) { this.id = id; this.over = false; if (this.proc) this.proc.kill(); }
+    const id = JSON.stringify(j); if (this.id !== id) { this.id = id; this.over = false; this.round = 0; this.wait = 0; this.s = {}; this.errs = []; this.fresh(j); if (this.proc) this.proc.kill(); }
     if (this.over) return;
     if (this.proc && Date.now() - this.moved > 600e3) { this.errs.push(new Date().toISOString() + ' parado 10 min, empieza otra vez'); this.proc.kill(); }
     if (!this.proc && Date.now() > (this.wait || 0)) this.run(j); this.tell();
   }
   run(j) {
     fs.mkdirSync(this.dir, { recursive: true }); const f = path.join(this.dir, 'iphone.ps1'); fs.writeFileSync(f, '\uFEFF' + SCRIPT); this.on = true; this.moved = Date.now(); this.s = { ...this.s, empieza: new Date().toISOString() };
-    const p = this.proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', f, '-To', j.to, '-Copy', j.copy || '', '-Book', this.dir, '-Parent', String(process.pid), ...this.firm(j)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = this.proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', f, '-To', j.to, '-Copy', j.copy || '', '-Book', this.dir, '-Parent', String(process.pid), ...this.firm(j), '-Round', String(this.round || 0)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let rest = '', err = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8'); p.stderr.on('data', d => { err = (err + d).slice(-1500); });
     p.stdout.on('data', d => { rest += d; const l = rest.split('\n'); rest = l.pop(); for (const x of l) { try { this.hear(JSON.parse(x)); } catch { this.errs.push('? ' + x.slice(0, 200)); } } });
-    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
+    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c === 7) this.round = (this.round || 0) + 1; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 7 ? 90e3 : c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
   }
+  /** Another round from the start: what is kept stays, but every folder is looked at again. */
+  fresh(j) { const f = path.join(this.dir, 'ronda-' + j.ronda); if (!j.ronda || fs.existsSync(f)) return; fs.mkdirSync(this.dir, { recursive: true }); for (const x of ['hechas.txt', 'bloquean.txt']) fs.rmSync(path.join(this.dir, x), { force: true }); fs.writeFileSync(path.join(this.dir, 'cuentas.txt'), Object.entries(j.cuentas || {}).map(([k, v]) => k + '\t' + v + '\r\n').join('')); fs.writeFileSync(f, ''); }
   /** Once: only the first lines of what was noted are to be believed. */
   firm(j) { const f = path.join(this.dir, 'firmes'); if (!j.firmes || fs.existsSync(f)) return []; fs.writeFileSync(f, String(j.firmes)); return ['-Firm', String(j.firmes)]; }
   hear(m) {
     this.moved = Date.now(); const s = this.s; if (m.op === 'latido' && m.ok) { this.good = true; this.fails = 0; }
     if (m.op === 'hecho') { s.files = (s.files || 0) + 1; s.bytes = (s.bytes || 0) + m.n; s[m.how] = (s[m.how] || 0) + 1; }
     else if (m.op === 'mal') this.errs.push(`${new Date().toISOString()} ${m.dir || ''} ${m.ext || ''} ${m.why}`);
+    else if (m.op === 'dudosa') s.dudosas = { ...s.dudosas, [m.dir]: `${m.saw} / ${m.most}` };
     else if (m.op === 'lleno') s.lleno = true; else if (m.op === 'sin') s.sin = (s.sin || 0) + 1;
     else if (m.op === 'listo') { s.listo = new Date().toISOString(); this.over = true; this.say?.('Las fotos y vídeos del iPhone ya están copiados'); }
     else if (m.op === 'carpeta') { s.carpetas = { ...s.carpetas, [m.dir]: m.files }; } else s[m.op] = { ...m, at: new Date().toISOString() };
