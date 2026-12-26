@@ -18,6 +18,7 @@ namespace Hrf {
     IStream s; public Src(IStream x) { s = x; }
     public string Name() { try { System.Runtime.InteropServices.ComTypes.STATSTG t; s.Stat(out t, 0); return t.pwcsName ?? ""; } catch (Exception) { return ""; } }
     public long Size() { try { System.Runtime.InteropServices.ComTypes.STATSTG t; s.Stat(out t, 1); return t.cbSize; } catch (Exception) { return -1; } }
+    public int Peek() { byte[] b = new byte[65536]; IntPtr n = Marshal.AllocCoTaskMem(4); try { Marshal.WriteInt32(n, 0); s.Read(b, b.Length, n); return Marshal.ReadInt32(n); } finally { Marshal.FreeCoTaskMem(n); } }
     public void Close() { if (s != null) { Marshal.ReleaseComObject(s); s = null; } }
     public string Save(string file, Action<long> tell) {
       byte[] b = new byte[1 << 20]; IntPtr n = Marshal.AllocCoTaskMem(4); long all = 0, said = 0;
@@ -73,6 +74,9 @@ function OldWay($it, [string]$dir) {
     if ($idle -gt 170) { throw 'no llega nada' }
   }
 }
+$script:sure = $null
+# Does the phone still give a photo that is known to be there?
+function Awakes() { if (-not $script:sure) { return $true }; $s = $null; try { $s = [Hrf.Phone]::Open($script:sure, $script:sure.Path); return ($s.Peek() -gt 0) } catch { return $false } finally { if ($s) { $s.Close() } } }
 function Bring($it, [string]$rel, [string]$name) {
   $dir = Join-Path $To $rel; [void][IO.Directory]::CreateDirectory($dir); $out = Join-Path $dir $name; $part = Join-Path $dir ('.' + $name + '.part'); $want = [long]-1
   $z = Prop $it 'System.Size'; if ($z) { $want = [long]$z }
@@ -80,6 +84,7 @@ function Bring($it, [string]$rel, [string]$name) {
   $sum = ''; $how = 'directo'; $s = $null; $why = ''
   try { $s = [Hrf.Phone]::Open($it, $it.Path); $w = $s.Size(); if ($w -gt 0) { $want = $w }; $sum = $s.Save($part, $tell); $n = (New-Object IO.FileInfo $part).Length; if ($n -eq 0 -or ($want -gt 0 -and $n -ne $want)) { throw ('llegan ' + $n + ' de ' + $want) } }
   catch { $why = $_.Exception.Message; $sum = '' } finally { if ($s) { $s.Close() } }
+  if (-not $sum -and $why -match 'llegan 0 de') { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }; if (Awakes) { throw 'VACIO' } else { throw 'PARADO' } }
   if (-not $sum) {
     if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }; $how = 'windows'
     try { $f = OldWay $it $dir } catch { throw ($why + ' / ' + $_.Exception.Message) }
@@ -89,6 +94,7 @@ function Bring($it, [string]$rel, [string]$name) {
   if ([IO.File]::Exists($out)) { [IO.File]::Delete($out) }
   [IO.File]::Move($part, $out); $n = (New-Object IO.FileInfo $out).Length
   foreach ($k in @('System.DateCreated', 'System.DateModified')) { $d = Prop $it $k; if ($d -is [DateTime] -and $d.Year -gt 1990) { [IO.File]::SetLastWriteTimeUtc($out, $d); break } }
+  $script:sure = $it
   $key = $rel + '\' + $name; $row = @($key, [string]$n, $sum, [string]$want, $how); [IO.File]::AppendAllText($ledger, ($row -join [string][char]9) + [Environment]::NewLine); $done[$key] = $row
   Say @{ op = 'hecho'; n = $n; how = $how; why = $why; want = $want; ext = [IO.Path]::GetExtension($name) }
 }
@@ -102,26 +108,13 @@ function Walk($folder, [string]$rel) {
     if (-not $name) { $script:bad++; $tries['?' + $rel + $files]++; if ($tries['?' + $rel + $files] -ge 3) { $gone['?' + $rel + $files] = 'sin nombre' }; Say @{ op = 'mal'; dir = $rel; why = 'sin nombre: ' + $it.Name }; continue }
     if ($here[$name]) { $here[$name]++; $name = [IO.Path]::GetFileNameWithoutExtension($name) + ' (' + $here[$name] + ')' + [IO.Path]::GetExtension($name) } else { $here[$name] = 1 }
     $key = $rel + '\' + $name; if ($gone[$key]) { continue }
-    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { continue } }
-    try { Bring $it $rel $name; $script:new++ } catch { $m = $_.Exception.Message; if ($m -match 'LLENO') { Say @{ op = 'lleno' }; exit 3 }; $script:bad++; $tries[$key]++; if ($tries[$key] -ge 4) { $gone[$key] = $m }; Say @{ op = 'mal'; dir = $rel; ext = [IO.Path]::GetExtension($name); why = $m }; if ($script:bad -ge 25 -and $script:new -eq 0) { throw 'demasiados fallos seguidos' } }
+    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { if (-not $script:sure) { $script:sure = $it }; continue } }
+    try { Bring $it $rel $name; $script:new++ } catch { $m = $_.Exception.Message; if ($m -match 'LLENO') { Say @{ op = 'lleno' }; exit 3 }; if ($m -match 'PARADO') { throw 'el movil no responde' }; $tries[$key]++; if ($m -match 'VACIO') { $script:empty++; Say @{ op = 'vacio'; dir = $rel; ext = [IO.Path]::GetExtension($name); tries = $tries[$key] }; if ($tries[$key] -ge 2) { $gone[$key] = 'vacio' }; continue }; $script:bad++; if ($tries[$key] -ge 4) { $gone[$key] = $m }; Say @{ op = 'mal'; dir = $rel; ext = [IO.Path]::GetExtension($name); why = $m }; if ($script:bad -ge 25 -and $script:new -eq 0) { throw 'demasiados fallos seguidos' } }
   }
   if ($files) { $script:folders++; Say @{ op = 'carpeta'; dir = $rel; files = $files } }
 }
-$before = -1; $pass = 0
-while ($true) {
-  Alive; [Hrf.Phone]::Awake(); $script:seen = 0; $script:new = 0; $script:bad = 0; $script:folders = 0; $p = $null
-  try { $p = FindPhone } catch { Say @{ op = 'mal'; why = 'buscar: ' + $_.Exception.Message } }
-  if (-not $p) { Say @{ op = 'sin' }; Start-Sleep 30; continue }
-  $pass++; Say @{ op = 'vuelta'; n = $pass; done = $done.Count }
-  try { Walk $p '' } catch { $script:bad++; Say @{ op = 'mal'; why = $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber } }
-  Say @{ op = 'fin-vuelta'; seen = $script:seen; new = $script:new; bad = $script:bad; folders = $script:folders; gone = $gone.Count }
-  $open = $script:bad; if ($open -eq 0 -and $script:new -eq 0 -and $script:seen -gt 0 -and $script:seen -eq $before) { break }
-  $before = $script:seen; Start-Sleep 15
-}
+function Second() {
 $all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
-$kinds = @{}; $sums = @{}; $rep = 0; $repBytes = 0
-foreach ($r in $done.Values) { $kinds[[IO.Path]::GetExtension($r[0]).ToLower()]++; if ($sums[$r[2]]) { $rep++; $repBytes += [long]$r[1] } else { $sums[$r[2]] = 1 } }
-Say @{ op = 'primera'; files = $done.Count; bytes = $all; seen = $script:seen; kinds = $kinds; rep = $rep; repBytes = $repBytes; gone = @($gone.Keys) }
 if ($Copy) {
   $have = 0; foreach ($r in $done.Values) { $f = New-Object IO.FileInfo (Join-Path $Copy $r[0]); if ($f.Exists) { $have += $f.Length } }
   $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Copy))
@@ -130,11 +123,31 @@ if ($Copy) {
     $n = 0; $miss = 0
     foreach ($r in @($done.Values)) {
       Alive; $a = Join-Path $To $r[0]; $b = Join-Path $Copy $r[0]
-      try { if (-not ([IO.File]::Exists($b) -and [Hrf.Phone]::Hash($b) -eq $r[2])) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($b)); [IO.File]::Copy($a, $b, $true); if ([Hrf.Phone]::Hash($b) -ne $r[2]) { throw 'no coincide' } }; $n++; if ($n % 20 -eq 0) { Say @{ op = 'copia'; n = $n } } } catch { $miss++; Say @{ op = 'mal'; why = 'segunda copia: ' + $_.Exception.Message } }
+      try { if (-not ([IO.File]::Exists($b) -and [Hrf.Phone]::Hash($b) -eq $r[2])) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($b)); [IO.File]::Copy($a, $b, $true); if ([Hrf.Phone]::Hash($b) -ne $r[2]) { throw 'no coincide' } }; $n++; if ($n % 20 -eq 0) { Say @{ op = 'copia'; n = $n }; [Hrf.Phone]::Awake() } } catch { $miss++; Say @{ op = 'mal'; why = 'segunda copia: ' + $_.Exception.Message } }
     }
     Say @{ op = 'segunda'; files = $n; miss = $miss }
   }
 }
+}
+$before = -1; $pass = 0; $stall = 0
+while ($true) {
+  Alive; [Hrf.Phone]::Awake(); $script:seen = 0; $script:new = 0; $script:bad = 0; $script:folders = 0; $script:empty = 0; $script:sure = $null; $p = $null
+  try { $p = FindPhone } catch { Say @{ op = 'mal'; why = 'buscar: ' + $_.Exception.Message } }
+  if (-not $p) { Say @{ op = 'sin' }; Start-Sleep 30; continue }
+  $pass++; Say @{ op = 'vuelta'; n = $pass; done = $done.Count }
+  $still = $false
+  try { Walk $p '' } catch { $script:bad++; $still = $_.Exception.Message -match 'no responde'; Say @{ op = 'mal'; why = $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber } }
+  Say @{ op = 'fin-vuelta'; seen = $script:seen; new = $script:new; bad = $script:bad; empty = $script:empty; folders = $script:folders; gone = $gone.Count }
+  $open = $script:bad + $script:empty; if ($open -eq 0 -and $script:new -eq 0 -and $script:seen -gt 0 -and $script:seen -eq $before) { break }
+  if ($still) { $stall++; if ($stall -eq 2 -or $stall % 40 -eq 0) { Second }; Start-Sleep 60 } else { $stall = 0 }
+  $before = $script:seen; Start-Sleep 15
+}
+[IO.File]::WriteAllLines((Join-Path $Book 'faltan.txt'), [string[]]@($gone.Keys)); $why = @{}; foreach ($k in $gone.Keys) { $why[$k.Split('\')[0]]++ }
+$all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
+$kinds = @{}; $sums = @{}; $rep = 0; $repBytes = 0
+foreach ($r in $done.Values) { $kinds[[IO.Path]::GetExtension($r[0]).ToLower()]++; if ($sums[$r[2]]) { $rep++; $repBytes += [long]$r[1] } else { $sums[$r[2]] = 1 } }
+Say @{ op = 'primera'; files = $done.Count; bytes = $all; seen = $script:seen; kinds = $kinds; rep = $rep; repBytes = $repBytes; gone = $gone.Count; goneIn = $why }
+Second
 Say @{ op = 'listo' }
 `;
 
@@ -161,6 +174,7 @@ export class Phone {
     this.moved = Date.now(); const s = this.s;
     if (m.op === 'hecho') { s.files = (s.files || 0) + 1; s.bytes = (s.bytes || 0) + m.n; s[m.how] = (s[m.how] || 0) + 1; if (m.why && (s.windows || 0) < 4) this.errs.push('directo no: ' + m.why); }
     else if (m.op === 'mal') this.errs.push(`${new Date().toISOString()} ${m.dir || ''} ${m.ext || ''} ${m.why}`);
+    else if (m.op === 'vacio') { if (m.tries === 1) { s.vacios = { ...s.vacios, [m.dir]: (s.vacios?.[m.dir] || 0) + 1 }; } }
     else if (m.op === 'lleno') s.lleno = true; else if (m.op === 'sin') s.sin = (s.sin || 0) + 1;
     else if (m.op === 'listo') { s.listo = new Date().toISOString(); this.over = true; this.say?.('Las fotos y vídeos del iPhone ya están copiados'); }
     else if (m.op === 'carpeta') { s.carpetas = { ...s.carpetas, [m.dir]: m.files }; } else s[m.op] = { ...m, at: new Date().toISOString() };
