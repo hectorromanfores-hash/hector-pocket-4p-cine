@@ -106,10 +106,12 @@ export class Eye {
     if (await work("mini=0 and info=1 and tipo in ('foto','video','doc')", 'Miniatura', c => this.shrink(c))) return true;
     if (await work("sitio is null and info=1 and lat is not null", 'Sitio', c => this.set(c.id, { sitio: place(c.lat, c.lon) }))) return true;
     const quiet = !(await this.busy());
-    // To be found comes first: the videos, then everything else.
-    if (quiet && this.brain.can && await work("visto=0 and tipo='video' and info=1 and mini>0", 'Aprendiendo', c => this.learn(c))) return true;
-    if (quiet && this.brain.can && await work("visto=0 and info=1 and mini>0", 'Aprendiendo', c => this.learn(c))) return true;
-    if (quiet && this.faces?.can && this.people().length && await work("caras=0 and mini=1 and tipo in ('foto','video')", 'Buscando caras', c => this.meet(c))) return true;
+    // To be found comes first: what is seen and who, side by side, the videos before the photos.
+    const seek = x => work(`visto=0 and ${x}info=1 and mini>0`, 'Aprendiendo', c => this.learn(c)), whose = x => work(`caras=0 and mini=1 and tipo in (${x})`, 'Buscando caras', c => this.meet(c)), can = quiet && this.brain.can, known = quiet && this.faces?.can && this.people().length;
+    if (can && await seek("tipo='video' and ")) { if (known) await whose("'video'"); return true; }
+    if (known && await whose("'video'")) return true;
+    if (can && await seek('')) { if (known) await whose("'foto'"); return true; }
+    if (known && await whose("'foto','video'")) return true;
     if (quiet && await work("ligero=0 and info=1 and tipo='video'", 'Copia ligera', c => this.copy(c))) return true;
     if (quiet && this.brain.voice && await work("oido=0 and info=1 and tipo='video'", 'Escuchando', c => this.listen(c))) return true;
     return false;
