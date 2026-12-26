@@ -109,7 +109,11 @@ function Walk($folder, [string]$rel) {
     Alive
     if ($it.IsFolder) { $d = $(if ($rel) { $rel + '\' + (Clean $it.Name) } else { Clean $it.Name }); if (-not $whole -and $full[$d]) { continue }; Walk $it $d; continue }
     $files++; $script:seen++; $name = NameOf $it
-    if (-not $name) { Say @{ op = 'mal'; dir = $rel; why = 'sin nombre' }; exit 5 }
+    if (-not $name) {
+      $key = $rel + '\?' + ([string]$it.Path).Split('\')[-1]; if ($gone[$key]) { continue }
+      Say @{ op = 'mal'; dir = $rel; why = 'sin nombre: ' + ((@([string]$it.Name, [string]$it.Type, [string]$it.Size) + @('System.Size', 'System.ItemType', 'System.FileName', 'System.ContentType', 'System.Kind', 'System.DateCreated' | ForEach-Object { [string](Prop $it $_) })) -join '|') }
+      if (-not (Beat $root)) { exit 5 }; $gone[$key] = 1; [IO.File]::AppendAllText($stuck, $key + [Environment]::NewLine); continue
+    }
     if ($here[$name]) { $here[$name]++; $name = [IO.Path]::GetFileNameWithoutExtension($name) + ' (' + $here[$name] + ')' + [IO.Path]::GetExtension($name) } else { $here[$name] = 1 }
     $key = $rel + '\' + $name; if ($gone[$key]) { continue }
     if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { continue } }
