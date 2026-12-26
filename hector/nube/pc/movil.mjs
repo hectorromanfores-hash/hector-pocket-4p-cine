@@ -1,6 +1,8 @@
 // Brings the photos and videos of an iPhone on the cable: only reads it, never deletes there. Checks each one and goes on where it stopped.
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 export const SCRIPT = String.raw`
@@ -187,6 +189,49 @@ Second
 Say @{ op = 'listo' }
 `;
 
+const TABLE = Int32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
+const crc = b => { if (zlib.crc32) return zlib.crc32(b) >>> 0; let c = -1; for (let i = 0; i < b.length; i++) c = TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+/** The entries of a zip, read from its closing list. */
+export function* entries(fd, size) {
+  const read = (at, n) => { const b = Buffer.alloc(n); let k = 0; while (k < n) { const g = fs.readSync(fd, b, k, n - k, at + k); if (!g) throw new Error('zip cortado'); k += g; } return b; };
+  const n = Math.min(size, 70000), tail = read(size - n, n), e = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (e < 0) throw new Error('no es un zip entero');
+  let many = tail.readUInt16LE(e + 10), len = tail.readUInt32LE(e + 12), at = tail.readUInt32LE(e + 16);
+  if (at === 0xffffffff || many === 0xffff) { const l = read(size - n + e - 20, 20), z = read(Number(l.readBigUInt64LE(8)), 56); many = Number(z.readBigUInt64LE(32)); len = Number(z.readBigUInt64LE(40)); at = Number(z.readBigUInt64LE(48)); }
+  const d = read(at, len);
+  for (let p = 0, i = 0; i < many; i++) {
+    if (d.readUInt32LE(p) !== 0x02014b50) throw new Error('lista del zip rota');
+    const how = d.readUInt16LE(p + 10), t = d.readUInt16LE(p + 12), day = d.readUInt16LE(p + 14), c = d.readUInt32LE(p + 16), nl = d.readUInt16LE(p + 28), xl = d.readUInt16LE(p + 30), cl = d.readUInt16LE(p + 32);
+    let pack = d.readUInt32LE(p + 20), full = d.readUInt32LE(p + 24), off = d.readUInt32LE(p + 42); const name = d.toString('utf8', p + 46, p + 46 + nl);
+    for (let x = p + 46 + nl, end = x + xl; x + 4 <= end;) { const id = d.readUInt16LE(x), l = d.readUInt16LE(x + 2); if (id === 1) { let q = x + 4; const big = () => { const v = Number(d.readBigUInt64LE(q)); q += 8; return v; }; if (full === 0xffffffff) full = big(); if (pack === 0xffffffff) pack = big(); if (off === 0xffffffff) off = big(); } x += 4 + l; }
+    p += 46 + nl + xl + cl; if (name.endsWith('/')) continue;
+    const when = new Date(1980 + (day >> 9), ((day >> 5) & 15) - 1, day & 31, t >> 11, (t >> 5) & 63, (t & 31) * 2);
+    yield { name, full, when, data() { const h = read(off, 30), from = off + 30 + h.readUInt16LE(26) + h.readUInt16LE(28), raw = read(from, pack), out = how === 8 ? zlib.inflateRawSync(raw) : raw; if (out.length !== full || crc(out) !== c) throw new Error('llega dañado'); return out; } };
+  }
+}
+/** What was brought down from iCloud in zips goes beside what came by the cable: once each, checked, and in the second copy too. */
+export async function unpack({ zips, to, copy, book, say }) {
+  const have = new Map(), pics = new Set(), vids = new Set(), r = { leidos: 0, nuevos: 0, yaEstaban: 0, repetidos: 0, bytes: 0, mal: [] }, dir = path.join(to, 'De iCloud');
+  try { for (const l of fs.readFileSync(path.join(book, 'hecho.tsv'), 'utf8').split(/\r?\n/)) { const p = l.split('\t'); if (p[2]) have.set(p[2], 'cable'); } } catch { /* nothing came by the cable */ }
+  fs.mkdirSync(dir, { recursive: true }); const used = new Map();
+  for (const z of zips) {
+    const fd = fs.openSync(z, 'r');
+    try {
+      for (const e of entries(fd, fs.fstatSync(fd).size)) {
+        r.leidos++; let b, h; const name = path.basename(e.name.replaceAll('\\', '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_');
+        try { b = e.data(); h = sha(b); } catch (x) { r.mal.push(name + ': ' + x.message); continue; }
+        if (have.get(h) === 'nube') { r.repetidos++; continue; }
+        const ext = path.extname(name), stem = name.slice(0, name.length - ext.length); (/^\.(jpe?g|heic|png|dng|webp|gif)$/i.test(ext) ? pics : /^\.(mov|mp4|m4v)$/i.test(ext) ? vids : new Set()).add(h);
+        if (have.has(h)) { have.set(h, 'nube'); r.yaEstaban++; continue; } have.set(h, 'nube');
+        let n = (used.get(name.toLowerCase()) || 0) + 1; used.set(name.toLowerCase(), n); const out = n > 1 ? `${stem} (${n})${ext}` : name;
+        for (const d of [dir, copy && path.join(copy, 'De iCloud')]) { if (!d) continue; fs.mkdirSync(d, { recursive: true }); const f = path.join(d, out), part = path.join(d, '.' + out + '.part'); fs.writeFileSync(part, b); if (sha(fs.readFileSync(part)) !== h) { r.mal.push(out + ': no coincide'); continue; } fs.renameSync(part, f); fs.utimesSync(f, e.when, e.when); }
+        r.nuevos++; r.bytes += b.length; if (r.leidos % 25 === 0) { say(r); await new Promise(s => setTimeout(s, 5)); }
+      }
+    } finally { fs.closeSync(fd); }
+  }
+  return { ...r, fotos: pics.size, videos: vids.size };
+}
+
 /** Runs while iphone.json, beside the program, asks for it; how it goes is in iphone-estado.txt. */
 export class Phone {
   constructor({ here, cache, say }) { Object.assign(this, { here, say, dir: path.join(cache, 'iphone'), on: false, s: {}, errs: [], proc: null, moved: 0, line: '' }); }
@@ -196,8 +241,14 @@ export class Phone {
     if (!j?.on || !j.to) { if (this.proc) this.proc.kill(); this.on = false; return; }
     const id = JSON.stringify(j); if (this.id !== id) { this.id = id; this.over = false; this.round = 0; this.wait = 0; this.s = {}; this.errs = []; this.fresh(j); if (this.proc) this.proc.kill(); }
     if (this.over) return;
+    if (j.zips) { this.bring(j); return; }
     if (this.proc && Date.now() - this.moved > 600e3) { this.errs.push(new Date().toISOString() + ' parado 10 min, empieza otra vez'); this.proc.kill(); }
     if (!this.proc && Date.now() > (this.wait || 0)) this.run(j); this.tell();
+  }
+  async bring(j) {
+    this.over = true; this.on = true; const put = x => { this.s.icloud = x; this.tell(); };
+    try { put({ ...await unpack({ ...j, book: this.dir, say: x => put({ ...x }) }), listo: true }); this.say?.(`De iCloud se han guardado ${this.s.icloud.nuevos} archivos`); } catch (e) { this.errs.push('icloud: ' + e.message); this.tell(); }
+    this.on = false;
   }
   run(j) {
     fs.mkdirSync(this.dir, { recursive: true }); const f = path.join(this.dir, 'iphone.ps1'); fs.writeFileSync(f, '\uFEFF' + SCRIPT); this.on = true; this.moved = Date.now(); this.s = { ...this.s, empieza: new Date().toISOString() };
