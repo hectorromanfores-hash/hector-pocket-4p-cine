@@ -244,6 +244,7 @@ export class Phone {
     const id = JSON.stringify(j); if (this.id !== id) { this.id = id; this.over = false; this.round = 0; this.wait = 0; this.s = {}; this.errs = []; this.fresh(j); if (this.proc) this.proc.kill(); }
     if (this.over) return;
     if (j.zips) { this.bring(j); return; }
+    if (j.lista) { this.over = true; try { const o = path.join(this.here, 'iphone-lista.txt'); const l = fs.readFileSync(path.join(this.dir, 'hecho.tsv'), 'utf8').split(/\r?\n/).filter(Boolean).map(x => { const p = x.split('\t'); return p[0] + '\t' + p[1] + '\t' + p[2].slice(0, 12); }); const n = path.join(j.to, 'De iCloud'); for (const f of fs.existsSync(n) ? fs.readdirSync(n) : []) l.push('NUBE\\' + f + '\t' + fs.statSync(path.join(n, f)).size + '\t' + fs.statSync(path.join(n, f)).mtime.toISOString()); fs.writeFileSync(o, l.join('\n')); } catch (e) { this.errs.push('lista: ' + e.message); } this.tell(); return; }
     if (this.proc && Date.now() - this.moved > 600e3) { this.errs.push(new Date().toISOString() + ' parado 10 min, empieza otra vez'); this.proc.kill(); }
     if (!this.proc && Date.now() > (this.wait || 0)) this.run(j); this.tell();
   }
