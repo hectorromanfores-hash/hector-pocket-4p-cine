@@ -103,7 +103,9 @@ function Bring($it, [string]$rel, [string]$name) {
 $script:seen = 0; $script:new = 0; $script:since = 0
 function Walk($folder, [string]$rel) {
   $files = 0; $here = @{}
-  foreach ($it in @($folder.GetFolder.Items())) {
+  $list = @($folder.GetFolder.Items())
+  if (-not $rel -and $gone.Count) { $hit = @{}; foreach ($k in $gone.Keys) { $hit[$k.Split('\')[0]]++ }; $list = @($list | Sort-Object { [int]$hit[[string]$_.Name] }) }
+  foreach ($it in $list) {
     Alive
     if ($it.IsFolder) { $d = $(if ($rel) { $rel + '\' + (Clean $it.Name) } else { Clean $it.Name }); if (-not $whole -and $full[$d]) { continue }; Walk $it $d; continue }
     $files++; $script:seen++; $name = NameOf $it
@@ -158,7 +160,7 @@ Say @{ op = 'listo' }
 /** Runs while iphone.json, beside the program, asks for it; how it goes is in iphone-estado.txt. */
 export class Phone {
   constructor({ here, cache, say }) { Object.assign(this, { here, say, dir: path.join(cache, 'iphone'), on: false, s: {}, errs: [], proc: null, moved: 0, line: '' }); }
-  start() { this.look(); setInterval(() => this.look(), 15000).unref?.(); process.on('exit', () => { try { this.proc?.kill(); } catch { /* gone */ } }); }
+  start() { this.look(); setInterval(() => this.look(), 5000).unref?.(); process.on('exit', () => { try { this.proc?.kill(); } catch { /* gone */ } }); }
   look() {
     let j = null; try { j = JSON.parse(fs.readFileSync(path.join(this.here, 'iphone.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { /* nothing asked */ }
     if (!j?.on || !j.to) { if (this.proc) this.proc.kill(); this.on = false; return; }
@@ -172,12 +174,12 @@ export class Phone {
     const p = this.proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', f, '-To', j.to, '-Copy', j.copy || '', '-Book', this.dir, '-Parent', String(process.pid), ...this.firm(j)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let rest = '', err = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8'); p.stderr.on('data', d => { err = (err + d).slice(-1500); });
     p.stdout.on('data', d => { rest += d; const l = rest.split('\n'); rest = l.pop(); for (const x of l) { try { this.hear(JSON.parse(x)); } catch { this.errs.push('? ' + x.slice(0, 200)); } } });
-    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 6 ? 20e3 : Math.min(600e3, 60e3 * this.fails)); this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
+    p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
   }
   /** Once: only the first lines of what was noted are to be believed. */
   firm(j) { const f = path.join(this.dir, 'firmes'); if (!j.firmes || fs.existsSync(f)) return []; fs.writeFileSync(f, String(j.firmes)); return ['-Firm', String(j.firmes)]; }
   hear(m) {
-    this.moved = Date.now(); const s = this.s;
+    this.moved = Date.now(); const s = this.s; if (m.op === 'latido' && m.ok) { this.good = true; this.fails = 0; }
     if (m.op === 'hecho') { s.files = (s.files || 0) + 1; s.bytes = (s.bytes || 0) + m.n; s[m.how] = (s[m.how] || 0) + 1; }
     else if (m.op === 'mal') this.errs.push(`${new Date().toISOString()} ${m.dir || ''} ${m.ext || ''} ${m.why}`);
     else if (m.op === 'lleno') s.lleno = true; else if (m.op === 'sin') s.sin = (s.sin || 0) + 1;
