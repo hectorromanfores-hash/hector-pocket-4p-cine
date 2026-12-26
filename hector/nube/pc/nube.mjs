@@ -18,7 +18,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.26';
+export const VERSION = '1.4.27';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -291,7 +291,8 @@ export class Cloud {
         return { list: out };
       }
       case 'cabe': return this.fits(u);
-      case 'ls': { const list = await this.disk.list(base, p); for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; if (c.autor === u.id) i.w = 1; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
+      case 'ls': { const list = (await this.disk.list(base, p)).filter(i => i.d || !/\.aae$/i.test(i.n));  // the phone's own notes of what was retouched: kept, not shown
+        for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; if (c.autor === u.id) i.w = 1; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
       case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
       case 'ren': {
         if (this.fixed(p)) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
