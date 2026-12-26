@@ -99,7 +99,7 @@ export class Eye {
     if (!this.tools.ffmpeg) return false;
     const work = async (where, name, f) => {
       const c = this.next(where); if (!c) return false; this.now = `${name}: ${c.nombre}`;
-      try { await f(c); } catch (e) { const k = c.id + where, n = (this.tries ||= new Map()).get(k) || 0; this.tries.set(k, n + 1); this.bad.set(k, Date.now() + Math.min(24, 0.05 * 6 ** n) * 3600e3); console.error(name, c.tipo, c.nombre.split('.').pop(), e.message); if (where === 'info=0' && n >= 2) this.set(c.id, { info: 1 }); }
+      try { await f(c); } catch (e) { if (this.brain.talking && name === 'Aprendiendo') return true; const k = c.id + where, n = (this.tries ||= new Map()).get(k) || 0; this.tries.set(k, n + 1); this.bad.set(k, Date.now() + Math.min(24, 0.05 * 6 ** n) * 3600e3); console.error(name, c.tipo, c.nombre.split('.').pop(), e.message); if (where === 'info=0' && n >= 2) this.set(c.id, { info: 1 }); }
       return true;
     };
     if (await work('info=0', 'Mirando', c => this.look(c))) return true;
@@ -107,7 +107,7 @@ export class Eye {
     if (await work("sitio is null and info=1 and lat is not null", 'Sitio', c => this.set(c.id, { sitio: place(c.lat, c.lon) }))) return true;
     const quiet = !(await this.busy());
     // To be found comes first: what is seen and who, side by side, the videos before the photos.
-    const seek = x => work(`visto=0 and ${x}info=1 and mini>0`, 'Aprendiendo', c => this.learn(c)), whose = x => work(`caras=0 and mini=1 and tipo in (${x})`, 'Buscando caras', c => this.meet(c)), can = quiet && this.brain.can, known = quiet && this.faces?.can && this.people().length;
+    const seek = x => work(`visto=0 and ${x}info=1 and mini>0`, 'Aprendiendo', c => this.learn(c)), whose = x => work(`caras=0 and mini=1 and tipo in (${x})`, 'Buscando caras', c => this.meet(c)), can = quiet && this.brain.can && !this.brain.talking, known = quiet && this.faces?.can && this.people().length;
     // The faces are looked for beside the rest, on the processor: what is seen goes on the card and need not wait.
     if (known && !this.lane) { this.lane = (async () => (await whose("'video'")) || (await whose("'foto','video'")))().catch(e => { console.error('caras', e.message); }).finally(() => { this.lane = null; }); }
     // What is everybody's is opened by many, on their phones: its light copies do not wait for the assistant.

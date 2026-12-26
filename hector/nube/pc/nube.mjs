@@ -18,7 +18,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.24';
+export const VERSION = '1.4.26';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -41,7 +41,7 @@ export class Cloud {
     this.hub = this.sits(this.data.room); this.rooms();
     this.watch = setInterval(() => { this.sweep(); this.tidy(); if (!this.disk && this.data.root) this.open(this.data.root).catch(() => {}); }, 30000);
   }
-  async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.halls?.forEach(h => h.stop()); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
+  async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.brain?.looker?.sleep(); this.halls?.forEach(h => h.stop()); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
   save() { return this.saving = (this.saving || Promise.resolve()).then(async () => { const t = this.file + '.nuevo'; await fsp.writeFile(t, JSON.stringify(this.data, null, 1), { mode: 0o600 }); await fsp.rename(t, this.file); }); }
   async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy, faces: this.faces ||= new Faces(), people: () => this.known() }); this.days ||= new Days(this, SHARED); this.eye.onseen = c => this.days.seen(c).catch(e => console.error('día', e.message)); this.finder = new Finder(this.eye, this.brain, () => this.data.users); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
   /** Who already came in stays in, also when this program starts again: only a mark of the key is kept, never the key. */

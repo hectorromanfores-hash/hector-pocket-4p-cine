@@ -43,11 +43,11 @@ async function busy() {
   if (!win) return false; if (phone.on) { why = 'Copiando las fotos del iPhone'; return true; } if (Date.now() - looked < 15000) return taken; looked = Date.now();
   const out = (f, a) => new Promise(r => execFile(f, a, { windowsHide: true, timeout: 8000 }, (e, t) => r(e ? '' : t)));
   const resolve = /Resolve\.exe/i.test(await out('tasklist.exe', ['/FI', 'IMAGENAME eq Resolve.exe', '/NH'])), room = Number((await out('nvidia-smi.exe', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'])).trim().split('\n')[0]) || 0;
-  taken = resolve || (room > 0 && room < (brain.proc ? 1500 : 8500)); why = resolve ? 'DaVinci está abierto' : taken ? 'La gráfica está ocupada' : ''; return taken;
+  taken = resolve || (room > 0 && room < (brain.proc || brain.looker?.proc ? 1500 : 8500)); why = resolve ? 'DaVinci está abierto' : taken ? 'La gráfica está ocupada' : ''; return taken;
 }
 let why = '';
 // Free the card a few minutes after the last question, or at once when DaVinci opens and nobody is asking.
-setInterval(async () => { if (brain.proc && Date.now() - brain.used > (await busy() ? 60e3 : 300e3)) brain.sleep(); }, 20000);
+setInterval(async () => { for (const b of [brain, brain.looker]) if (b?.proc && Date.now() - b.used > (await busy() ? 60e3 : 300e3)) b.sleep(); }, 20000);
 const cloud = new Cloud({ home, cache, brain, busy, notify, awake, ...(process.env.NUBE_BRIDGE ? { bridge: process.env.NUBE_BRIDGE } : {}) });
 const phone = new Phone({ here, cache, say: t => cloud.say(t) });
 const key = crypto.randomBytes(18).toString('base64url'), url = `http://127.0.0.1:${PORT}/`;
@@ -83,12 +83,12 @@ server.on('error', e => {
   http.get(url + 'abrir', { headers: { 'x-hrf': VERSION, ...(quiet ? { 'x-quiet': '1' } : {}) } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => { if (t.includes('"out"') && tries++ < 5) setTimeout(listen, 1500); else process.exit(0); }); }).on('error', () => { if (tries++ < 5) setTimeout(listen, 1500); else process.exit(1); });
 });
 const listen = () => server.listen(PORT, '127.0.0.1');
-server.on('listening', async () => { await cloud.start(); write('abierta', VERSION, 'encendido el PC hace', Math.round(os.uptime() / 60), 'min'); brain.prepare().catch(e => write('preparar', e.message)); const w = setInterval(() => { if (brain.can) { clearInterval(w); check(); } }, 2000); Promise.resolve().catch(e => write('preparar', e.message)); setInterval(report, 60000); setTimeout(report, 5000); freshen(); if (win) phone.start(); if (!quiet) browse(url); });
+server.on('listening', async () => { await cloud.start(); write('abierta', VERSION, 'encendido el PC hace', Math.round(os.uptime() / 60), 'min'); brain.prepare().catch(e => write('preparar', e.message)); const w = setInterval(() => { if (brain.can) { clearInterval(w); check(); } }, 2000); Promise.resolve().catch(e => write('preparar', e.message)); setInterval(report, 60000); setTimeout(report, 5000); freshen(); if (win) phone.start(); for (const x of ['compara', 'compara.json']) fs.rmSync(path.join(here, x), { recursive: true, force: true }); if (!quiet) browse(url); });
 /** How it is going, in a file beside the program: times and failures, nothing of what people keep. */
 function report() {
   let last = ''; try { last = fs.readFileSync(book, 'utf8').split('\n').slice(-25).join('\n'); } catch { /* nothing yet */ }
   const p = cloud.eye ? cloud.eye.progress() : {}; delete p.now; const t = cloud.eye?.times || [];
-  try { fs.writeFileSync(path.join(here, 'estado.txt'), [`version ${VERSION}`, new Date().toString(), `asistente ${JSON.stringify(brain.state)} listo ${brain.can} voz ${!!brain.voice} habla ${brain.voices.length}`, `tiempos ${JSON.stringify(brain.stats)} aprender ${t.length ? Math.round(t.reduce((a, b) => a + b, 0) / t.length) : 0} ms`, `cosas ${JSON.stringify(p)} nvenc ${cloud.eye?.nv}`, `ocupado ${why || 'no'}`, `velocidad ${JSON.stringify(cloud.speeds || [])}`, '', last.replace(/«[^»]*»/g, '«…»')].join('\n')); } catch { /* read only */ }
+  try { fs.writeFileSync(path.join(here, 'estado.txt'), [`version ${VERSION}`, new Date().toString(), `asistente ${JSON.stringify(brain.state)} listo ${brain.can} mira ${brain.looker ? 'la nueva' : 'la de siempre'} voz ${!!brain.voice} habla ${brain.voices.length}`, `tiempos ${JSON.stringify(brain.stats)} aprender ${t.length ? Math.round(t.reduce((a, b) => a + b, 0) / t.length) : 0} ms`, `cosas ${JSON.stringify(p)} nvenc ${cloud.eye?.nv}`, `ocupado ${why || 'no'}`, `velocidad ${JSON.stringify(cloud.speeds || [])}`, '', last.replace(/«[^»]*»/g, '«…»')].join('\n')); } catch { /* read only */ }
 }
 /** Once, when everything has arrived: that it hears, sees and answers for real. */
 async function check() {
