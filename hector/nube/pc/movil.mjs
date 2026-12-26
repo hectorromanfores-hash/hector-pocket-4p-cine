@@ -215,7 +215,9 @@ export async function unpack({ zips, to, copy, book, say }) {
   try { for (const l of fs.readFileSync(path.join(book, 'hecho.tsv'), 'utf8').split(/\r?\n/)) { const p = l.split('\t'); if (p[2]) have.set(p[2], 'cable'); } } catch { /* nothing came by the cable */ }
   fs.mkdirSync(dir, { recursive: true }); const used = new Map();
   for (const z of zips) {
-    const fd = fs.openSync(z, 'r');
+    // Apple's names carry odd spaces.
+    const flat = t => t.normalize('NFC').replace(/[\s\u200e\u200f\u202a-\u202e\u2060\ufeff]+/g, ' ').trim(); const real = fs.existsSync(z) ? z : path.join(path.dirname(z), fs.readdirSync(path.dirname(z)).find(f => flat(f) === flat(path.basename(z))) || path.basename(z));
+    const fd = fs.openSync(real, 'r');
     try {
       for (const e of entries(fd, fs.fstatSync(fd).size)) {
         r.leidos++; let b, h; const name = path.basename(e.name.replaceAll('\\', '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_');
