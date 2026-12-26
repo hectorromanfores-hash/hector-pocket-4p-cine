@@ -110,7 +110,7 @@ export class Finder {
     return { ...a, total: r.list.length, list: this.cards(r.list.slice(0, 120), me), learning: this.waiting(tops), faces };
   }
   allowed(c, tops) { return !tops || tops.some(t => c.ruta.startsWith(t + '/')); }
-  cards(l, me = '') { return l.map(c => ({ ...(me && c.autor === me ? { w: 1 } : {}), p: c.ruta, n: c.nombre, k: c.tipo, s: c.peso, t: c.hecha, m: c.mini ? 1 : 0, l: c.dura || 0, q: c.tipo === 'doc' ? c.que.split('. ').slice(0, 2).join('. ').slice(0, 140) : '' })); }
+  cards(l, me = '') { const live = this.eye.lives().photo; return this.eye.fold(l).map(c => ({ ...(live.has(c.id) ? { v: live.get(c.id).nombre, vs: live.get(c.id).peso } : {}), ...(me && c.autor === me ? { w: 1 } : {}), p: c.ruta, n: c.nombre, k: c.tipo, s: c.peso, t: c.hecha, m: c.mini ? 1 : 0, l: c.dura || 0, q: c.tipo === 'doc' ? c.que.split('. ').slice(0, 2).join('. ').slice(0, 140) : '' })); }
   left(tops) { const w = Finder.mine(tops); return this.eye.db.prepare(`select count(*) n from cosas where caras=0 and tipo in ('foto','video') and ${w.sql}`).get(...w.args).n; }
   next(t, r) {
     const f = t.f, no = k => !t.asked.has(k), doc = f.tipo === 'doc', chips = (r.facts?.sitios || []).slice(0, 3).map(x => x[0]);
@@ -131,7 +131,7 @@ export class Finder {
     if (f.personas === 'solo') sql.push('gente=1'); if (f.personas === 'varias') sql.push('gente>=2'); if (f.personas === 'nadie') sql.push('gente=0');
     for (const i of f.quien || []) { sql.push('quienes like ?'); args.push(`%,${i},%`); } if (f.solos && f.quien?.length) { sql.push('cuantas<=? and coalesce(gente,0)<=?'); args.push(f.quien.length, f.quien.length); }
     if (f.wasap) sql.push("(nombre like '%whatsapp%' or nombre glob '*-WA[0-9][0-9][0-9][0-9]*' or (aparato is null and lat is null))");
-    let l = this.eye.db.prepare(`select * from cosas where ${sql.join(' and ')} order by hecha desc`).all(...args).filter(c => !no.has(c.id)); const inTime = l.length;
+    let l = this.eye.db.prepare(`select * from cosas where ${sql.join(' and ')} order by hecha desc`).all(...args).filter(c => !no.has(c.id)); if (f.tipo === 'video') { const { film } = this.eye.lives(); l = l.filter(c => !film.has(c.id)); } const inTime = l.length;
     const ideas = (f.conceptos || []).map(x => (Array.isArray(x) ? x : [x]).flatMap(y => flat(y).match(/[\p{L}\p{N}]+/gu) ? [flat(y)] : [])).filter(x => x.length).slice(0, 6); let exact = true;
     if (ideas.length) {
       const hits = new Map(); for (const words of ideas) {
@@ -141,7 +141,7 @@ export class Finder {
       l = l.filter(c => hits.has(c.id)); const best = l.reduce((n, c) => Math.max(n, hits.get(c.id).n), 0); exact = best === ideas.length; l = l.filter(c => hits.get(c.id).n === best);
       const doc = f.tipo === 'doc' || !f.tipo; if (doc || l.length < 60) l.sort((a, b) => hits.get(a.id).b - hits.get(b.id).b || b.hecha - a.hecha);
     }
-    return { list: l, exact, inTime, facts: this.facts(l) };
+    l = this.eye.fold(l, f.tipo === 'video', no); return { list: l, exact, inTime, facts: this.facts(l) };
   }
   /** What sets them apart, counted, so that the question is about something real. */
   facts(l) {

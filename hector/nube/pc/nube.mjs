@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { Hub, guestRooms, json, piece, mark, newKey, read } from './linea.mjs';
 import { Disk, Fail, clean } from './disco.mjs';
-import { Eye, kindOf } from './ojo.mjs';
+import { Eye, kindOf, stem, still, brief } from './ojo.mjs';
 import { Finder, whither } from './busca.mjs';
 import { Faces, far, place } from './gente.mjs';
 import { Days } from './dias.mjs';
@@ -18,11 +18,13 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.27';
+export const VERSION = '1.4.28';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
 /** A guest: a code for some hours, without name or password. Only looks, and only at what is everybody's. */
+/** In a folder: the photo says which film is its own, and the film is not in the list. */
+const pairs = l => { const by = new Map(), off = new Set(); for (const i of l) if (!i.d && still(i.n)) { const k = stem(i.n).toLowerCase(); if (!by.has(k) || /\.hei[cf]$/i.test(i.n)) by.set(k, i); } for (const i of l) if (!i.d && /\.mov$/i.test(i.n) && brief(i.l || 0, i.s)) { const o = by.get(stem(i.n).toLowerCase()); if (o && !o.v) { o.v = i.n; o.vs = i.s; off.add(i); } } return l.filter(i => !off.has(i)); };
 const GUEST = '*', GUEST_MAY = new Set(['ls', 'mini', 'ver', 'get', 'quit', 'todo']);
 const BY_BRIDGE = 4e9, TRIES = 5, LOCK = 15 * 60e3;
 
@@ -242,6 +244,7 @@ export class Cloud {
       const one = () => { const c = eye.at(p); if (!c || !this.finder.allowed(c, tops)) throw new Fail('Ese archivo ya no está.'); return c; };
       if (m.op === 'todo') {
         const w = p ? Finder.mine([p]) : Finder.mine(tops), k = ['foto', 'video', 'doc'].includes(m.kind) ? m.kind : 'foto', at = Number(m.before) || 9e15, id = Number(m.id) || 0;
+        eye.lives(); if (k === 'video') w.sql += ' and id not in (select id from temp.vivas)';   // those are seen with their photo
         const l = eye.db.prepare(`select * from cosas where tipo=? and ${w.sql} and (hecha<? or (hecha=? and id<?)) order by hecha desc, id desc limit 121`).all(k, ...w.args, at, at, id), n = eye.db.prepare(`select count(*) n from cosas where tipo=? and ${w.sql}`).get(k, ...w.args).n;
         return { list: this.finder.cards(l.slice(0, 120), u.id), more: l.length > 120 ? { before: l[119].hecha, id: l[119].id } : null, total: n };
       }
@@ -276,11 +279,13 @@ export class Cloud {
       // One that fails does not stop the others: what was done and what was not is said at the end.
       const each = async (a, f) => { let n = 0, no = ''; for (const x of a) try { await f(x); n++; } catch (e) { if (!(e instanceof Fail)) console.error(m.op, e.message); no ||= e instanceof Fail ? e.message : 'El PC tiene abierto alguno de esos archivos. Ciérralo y prueba otra vez.'; } return { n, bad: no }; };
       let out = {}; setTimeout(() => eye?.poke(), 1500);
-      if (m.op === 'move') { out = await each(list, async x => { const n = await this.disk.move(x, p); await this.days?.moved(x, (p ? p + '/' : '') + n); }); if (out.n) this.say(`${u.name} ha movido ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'} a «${p || 'Nube'}»`); }
-      if (m.op === 'del') { out = await each(list, x => this.disk.bin(x)); if (out.n) this.say(`${u.name} ha mandado a la papelera ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'}`); }
-      if (m.op === 'back') { out = await each(ids, x => this.disk.back(x)); if (out.n) this.say(`${u.name} ha recuperado ${out.n === 1 ? '1 cosa' : out.n + ' cosas'} de la papelera`); }
-      if (m.op === 'purge') { out = await each(ids, x => this.disk.purge(x)); if (out.n) this.say(`${u.name} ha borrado del todo ${out.n === 1 ? '1 cosa' : out.n + ' cosas'}`); }
-      return m.op === 'move' || m.op === 'del' ? out : { ...out, trash: await this.disk.binned(), free: await this.disk.free() };
+      // The two halves of a Live photo go together, whatever is done with it.
+      const film = async x => { const v = await this.mate(x); return v && (u.role === 'dueño' || this.mayDrop(u, v)) ? v : ''; };
+      if (m.op === 'move') { out = await each(list, async x => { const v = await film(x), n = await this.disk.move(x, p); if (v) try { const f = await this.disk.move(v, p), w = stem(n) + path.extname(v); if (f !== w) await this.disk.rename('', (p ? p + '/' : '') + f, w); } catch (e) { await this.disk.move((p ? p + '/' : '') + n, x.split('/').slice(0, -1).join('/')).catch(() => {}); throw e; } await this.days?.moved(x, (p ? p + '/' : '') + n); }); if (out.n) this.say(`${u.name} ha movido ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'} a «${p || 'Nube'}»`); }
+      if (m.op === 'del') { out = await each(list, async x => { const v = await film(x), id = await this.disk.bin(x); if (v) await this.disk.bin(v, id); }); if (out.n) this.say(`${u.name} ha mandado a la papelera ${out.n === 1 ? `«${list[0]}»` : out.n + ' cosas'}`); }
+      if (m.op === 'back') { const con = await this.disk.binned(); out = await each(ids, async x => { await this.disk.back(x); for (const y of con) if (y.con === x) await this.disk.back(y.id); }); if (out.n) this.say(`${u.name} ha recuperado ${out.n === 1 ? '1 cosa' : out.n + ' cosas'} de la papelera`); }
+      if (m.op === 'purge') { const con = await this.disk.binned(); out = await each(ids, async x => { await this.disk.purge(x); for (const y of con) if (y.con === x) await this.disk.purge(y.id); }); if (out.n) this.say(`${u.name} ha borrado del todo ${out.n === 1 ? '1 cosa' : out.n + ' cosas'}`); }
+      return m.op === 'move' || m.op === 'del' ? out : { ...out, trash: await this.trash(), free: await this.disk.free() };
     }
     switch (m.op) {
       case 'hay': {
@@ -292,11 +297,12 @@ export class Cloud {
       }
       case 'cabe': return this.fits(u);
       case 'ls': { const list = (await this.disk.list(base, p)).filter(i => i.d || !/\.aae$/i.test(i.n));  // the phone's own notes of what was retouched: kept, not shown
-        for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; if (c.autor === u.id) i.w = 1; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : list }; }
+        for (const i of list) if (!i.d) { const c = eye?.at(p ? p + '/' + i.n : i.n); i.k = kindOf(i.n); if (c) { i.t = c.hecha; i.m = c.mini ? 1 : 0; i.l = c.dura || 0; if (c.autor === u.id) i.w = 1; } } return { list: team && !first ? list.filter(i => i.d && (i.n === u.folder || i.n === SHARED)) : pairs(list) }; }
       case 'mkdir': return { name: await this.disk.mkdir(base, p, m.name) };
       case 'ren': {
         if (this.fixed(p)) throw new Fail('El nombre de esta carpeta no se puede cambiar.');
-        const name = await this.disk.rename(base, p, m.name); await this.days?.moved(p, p.split('/').slice(0, -1).concat(name).join('/')); eye?.poke(); return { name };
+        const v = await this.mate(p), up = p.split('/').slice(0, -1).join('/'), into = x => (up ? up + '/' : '') + x; let went = ''; if (v) went = await this.disk.rename('', v, stem(String(m.name)) + path.extname(v));
+        let name; try { name = await this.disk.rename(base, p, m.name); } catch (e) { if (went) await this.disk.rename('', into(went), v.split('/').pop()).catch(() => {}); throw e; } await this.days?.moved(p, p.split('/').slice(0, -1).concat(name).join('/')); eye?.poke(); return { name };
       }
       case 'put': {
         if (!l.straight && m.size > BY_BRIDGE) throw new Fail('Es muy grande para esta conexión. Prueba desde un wifi de casa: allí va directo.');
@@ -320,6 +326,13 @@ export class Cloud {
     }
     throw new Fail('Actualiza HRF Nube.');
   }
+  /** The film that goes with a Live photo, as it is on the disk now. */
+  async mate(p) {
+    if (!still(p)) return ''; const at = x => path.join(this.disk.real, ...x.split('/')), s = stem(p); if (!/\.hei[cf]$/i.test(p) && ['.HEIC', '.heic'].some(e => fs.existsSync(at(s + e)))) return '';
+    for (const e of ['.MOV', '.mov']) { const f = await fsp.stat(at(s + e)).catch(() => null); if (f?.isFile() && brief(this.eye?.at(s + e)?.dura || 0, f.size)) return s + e; } return '';
+  }
+  /** The bin, with each Live photo once. */
+  async trash() { const l = await this.disk.binned(), ids = new Map(l.map(x => [x.id, x])); return l.filter(x => { const o = x.con && ids.get(x.con); if (o) o.s += x.s; return !o; }); }
   /** What somebody takes up: their own folder and what they have put in everybody's. */
   used(u) {
     let n = 0; if (this.eye) { const own = u.folder.replace(/[\\%_]/g, '\\$&') + '/%'; n = this.eye.p("select coalesce(sum(peso),0) n from cosas where ruta like ? escape '\\' or (autor=? and ruta like ? escape '\\')").get(own, u.id, SHARED + '/%').n; }

@@ -12,6 +12,7 @@ import { place } from './gente.mjs';
 
 const EXT = { foto: 'jpg jpeg png gif webp heic heif avif bmp tif tiff dng', video: 'mp4 mov m4v webm mkv avi mts m2ts 3gp mpg mpeg', doc: 'pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp pages numbers key', audio: 'mp3 m4a wav aac flac ogg opus' };
 const KIND = new Map(Object.entries(EXT).flatMap(([k, v]) => v.split(' ').map(e => [e, k])));
+export const stem = p => p.replace(/\.[^./]+$/, ''), still = n => /\.(hei[cf]|jpe?g)$/i.test(n), brief = (secs, size) => (secs ? secs < 5 : size < 12e6);
 export const kindOf = n => KIND.get(n.split('.').pop().toLowerCase()) || 'otro';
 const MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' '), DAYS = 'domingo lunes martes miércoles jueves viernes sábado'.split(' ');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -69,10 +70,22 @@ export class Eye {
       }
       for (const c of gone.values()) this.forget(c.id);
       for (const [r, x] of seen) { const i = this.p('insert into cosas(ruta,nombre,tipo,peso,fecha,hecha) values(?,?,?,?,?,?)').run(r, r.split('/').pop(), kindOf(r), x.s, x.t, x.t); const by = this.authors.get(r); if (by) { this.p('update cosas set autor=? where ruta=?').run(by, r); this.authors.delete(r); } this.words(Number(i.lastInsertRowid)); }
-      this.db.exec('commit');
+      this.db.exec('commit'); this.dusty = true;
     } catch (e) { this.db.exec('rollback'); throw e; }
   }
-  forget(id) { this.p('delete from cosas where id=?').run(id); this.p('delete from busca where rowid=?').run(id); this.bad.delete(id); for (const f of [this.small(id), this.large(id), this.lite(id)]) fs.rm(f, { force: true }, () => {}); }
+  /** A Live photo of the iPhone is two files with one name: the photo and a few seconds of film. Which goes with which. */
+  lives() {
+    if (this.twins && !this.dusty) return this.twins; this.dusty = false; const by = new Map(), photo = new Map(), film = new Map(), rows = this.p("select id,ruta,nombre,tipo,dura,peso from cosas where tipo='foto' or (tipo='video' and nombre like '%.mov')").all();
+    for (const c of rows) if (c.tipo === 'foto' && still(c.nombre)) { const k = stem(c.ruta).toLowerCase(); if (!by.has(k) || /\.hei[cf]$/i.test(c.nombre)) by.set(k, c.id); }
+    for (const c of rows) if (c.tipo === 'video' && brief(c.dura, c.peso)) { const p = by.get(stem(c.ruta).toLowerCase()); if (p && !photo.has(p)) { photo.set(p, c); film.set(c.id, p); } }
+    this.db.exec('create temp table if not exists vivas(id integer primary key); delete from temp.vivas'); const add = this.p('insert into temp.vivas(id) values(?)'); for (const k of film.keys()) add.run(k);
+    return this.twins = { photo, film };
+  }
+  /** A list to be shown: the film of a Live photo is not a thing apart, it is that photo. */
+  fold(l, films = false, no = null) {
+    const { film } = this.lives(), had = new Set(), out = []; for (const x of l) { let c = x; if (film.has(x.id)) { if (films) continue; c = this.get(film.get(x.id)); if (!c || no?.has(c.id)) continue; } if (!had.has(c.id)) { had.add(c.id); out.push(c); } } return out;
+  }
+  forget(id) { this.dusty = true; this.p('delete from cosas where id=?').run(id); this.p('delete from busca where rowid=?').run(id); this.bad.delete(id); for (const f of [this.small(id), this.large(id), this.lite(id)]) fs.rm(f, { force: true }, () => {}); }
   small(id) { return path.join(this.mini, id + '.jpg'); } large(id) { return path.join(this.mini, id + '.g.jpg'); } lite(id) { return path.join(this.light, id + '.mp4'); }
   /** The words by which it can be found. */
   words(id) {
@@ -82,7 +95,7 @@ export class Eye {
   }
 
   /** It was moved here, not by the person: the list knows at once. */
-  moved(id, ruta) { const old = this.at(ruta); if (old && old.id !== id) this.forget(old.id); this.p('update cosas set ruta=?, nombre=? where id=?').run(ruta, ruta.split('/').pop(), id); this.words(id); }
+  moved(id, ruta) { this.dusty = true; const old = this.at(ruta); if (old && old.id !== id) this.forget(old.id); this.p('update cosas set ruta=?, nombre=? where id=?').run(ruta, ruta.split('/').pop(), id); this.words(id); }
 
   // ---- the work, one thing at a time: first what is seen in the lists, then the light copies, then the assistant's look
   async loop() {
@@ -118,7 +131,7 @@ export class Eye {
     if (quiet && this.brain.voice && await work("oido=0 and info=1 and tipo='video'", 'Escuchando', c => this.listen(c))) return true;
     return false;
   }
-  set(id, o) { const k = Object.keys(o); this.p(`update cosas set ${k.map(x => x + '=?').join(',')} where id=?`).run(...k.map(x => o[x] ?? null), id); this.words(id); }
+  set(id, o) { if ('dura' in o) this.dusty = true; const k = Object.keys(o); this.p(`update cosas set ${k.map(x => x + '=?').join(',')} where id=?`).run(...k.map(x => o[x] ?? null), id); this.words(id); }
 
   async look(c) {
     const f = this.full(c), o = { info: 1 };

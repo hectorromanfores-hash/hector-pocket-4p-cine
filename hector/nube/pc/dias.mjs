@@ -57,7 +57,9 @@ export class Days {
   inDay(e, like) { return this.c.eye.db.prepare("select * from cosas where sabida=1 and tipo in ('foto','video') and hecha>=? and hecha<? and ruta like ? escape '\\'").all(e.from, e.to + DAY, like).filter(c => e.lat == null || c.lat == null || km(e.lat, e.lon, c.lat, c.lon) < 15); }
 
   // ---- putting things there
-  async put(e, c) { const to = e.path + '/' + SUB[c.tipo]; await fsp.mkdir(path.join(this.c.disk.real, ...to.split('/')), { recursive: true }); const n = await this.c.disk.move(c.ruta, to); this.c.eye.moved(c.id, to + '/' + n); }
+  async put(e, c) { const to = e.path + '/' + SUB[this.film(c) ? 'foto' : c.tipo]; await fsp.mkdir(path.join(this.c.disk.real, ...to.split('/')), { recursive: true }); const n = await this.c.disk.move(c.ruta, to); this.c.eye.moved(c.id, to + '/' + n); }
+  /** The film of a Live photo goes where its photo goes. */
+  film(c) { return this.c.eye.lives().film.has(c.id); }
   async gather(e, ids) { let n = 0; for (const i of ids) { const c = this.c.eye.get(i); if (c) try { await this.put(e, c); n++; } catch (x) { console.error('día', x.message); } } if (n) this.c.say(`${n === 1 ? 'Una cosa ha' : n + ' cosas han'} ido a «${e.name}»`); return n; }
   /** Something new was looked at: when it is loose in the shared folder and of one of those days, it goes to its place. */
   async seen(c) {
@@ -67,11 +69,11 @@ export class Days {
   // ---- each person, about what is theirs
   who(e, me) { const n = this.c.eye.db.prepare("select autor a, count(*) n from cosas where ruta like ? escape '\\' group by autor").all(e.path.replace(/[\\%_]/g, '\\$&') + '/%'); return { n: n.reduce((x, y) => x + y.n, 0), names: n.filter(x => x.a && x.a !== me).map(x => this.c.user(x.a)?.name).filter(Boolean).slice(0, 3) }; }
   own(u, e) { return this.inDay(e, u.folder.replace(/[\\%_]/g, '\\$&') + '/%').filter(c => c.id > (u.told?.[e.id] || 0)); }
-  hints(u) { return this.live().map(e => { const l = this.own(u, e), w = this.who(e, u.id); return { id: e.id, name: e.name, day: dayText(e.from, e.to), foto: l.filter(c => c.tipo === 'foto').length, video: l.filter(c => c.tipo === 'video').length, others: and(w.names) }; }).filter(x => x.foto + x.video > 0).slice(0, 3); }
+  hints(u) { return this.live().map(e => { const l = this.own(u, e), w = this.who(e, u.id); return { id: e.id, name: e.name, day: dayText(e.from, e.to), foto: l.filter(c => c.tipo === 'foto').length, video: l.filter(c => c.tipo === 'video' && !this.film(c)).length, others: and(w.names) }; }).filter(x => x.foto + x.video > 0).slice(0, 3); }
   /** «Solo los vídeos»: those go, and about the rest it is not asked again. */
   async share(u, id, kinds) {
     const e = this.live().find(x => x.id === id); if (!e) return 0; const l = this.own(u, e); (u.told ||= {})[id] = l.reduce((n, c) => Math.max(n, c.id), u.told[id] || 0); await this.c.save();
-    const go = l.filter(c => kinds.includes(c.tipo)); for (const c of go) this.c.eye.set(c.id, { autor: u.id }); return this.gather(e, go.map(c => c.id));
+    const go = l.filter(c => kinds.includes(this.film(c) ? 'foto' : c.tipo)); for (const c of go) this.c.eye.set(c.id, { autor: u.id }); const pairs = go.filter(c => this.film(c)).length; return await this.gather(e, go.map(c => c.id)) - pairs;
   }
 
   // ---- many things at once

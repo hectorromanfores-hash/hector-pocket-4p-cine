@@ -66,11 +66,12 @@ export class Disk {
     this.still(from); if (path.dirname(from) === dir) return path.basename(from); return place(from, dir, path.basename(from));
   }
   /** Deleting is moving to the bin, with a note of where it was. */
-  async bin(rel) {
+  async bin(rel, mate = '') {
     const from = await this.at('', rel); if (from === this.real) throw new Fail('Eso no se puede borrar.'); this.still(from);
     const id = Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), dir = path.join(this.real, BIN, id), s = await fsp.stat(from); await fsp.mkdir(dir, { recursive: true });
-    await fsp.writeFile(path.join(dir, 'nota.json'), JSON.stringify({ from: path.relative(this.real, from).split(path.sep).join('/'), at: Date.now(), d: s.isDirectory() ? 1 : 0, s: s.isDirectory() ? await weigh(from) : s.size }));
+    await fsp.writeFile(path.join(dir, 'nota.json'), JSON.stringify({ from: path.relative(this.real, from).split(path.sep).join('/'), at: Date.now(), d: s.isDirectory() ? 1 : 0, ...(mate ? { con: mate } : {}), s: s.isDirectory() ? await weigh(from) : s.size }));
     try { await fsp.mkdir(path.join(dir, 'x')); await fsp.rename(from, path.join(dir, 'x', path.basename(from))); } catch (e) { await fsp.rm(dir, { recursive: true, force: true }); throw e; }
+    return id;
   }
   async binned() {
     const top = path.join(this.real, BIN), out = []; for (const id of await fsp.readdir(top).catch(() => [])) { try { out.push({ id, ...JSON.parse(await fsp.readFile(path.join(top, id, 'nota.json'), 'utf8')) }); } catch { /* not one of ours */ } }
