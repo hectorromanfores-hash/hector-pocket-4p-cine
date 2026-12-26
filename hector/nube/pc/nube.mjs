@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { Hub, json, piece, mark, newKey, read } from './linea.mjs';
+import { Hub, guestRooms, json, piece, mark, newKey, read } from './linea.mjs';
 import { Disk, Fail, clean } from './disco.mjs';
 import { Eye, kindOf } from './ojo.mjs';
 import { Finder, whither } from './busca.mjs';
@@ -18,7 +18,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.22';
+export const VERSION = '1.4.23';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -37,10 +37,11 @@ export class Cloud {
     if (!this.data.push) this.data.push = newPush(); for (const p of this.data.passes || []) if (p.until > Date.now()) this.passes.set(p.k, { device: p.device, until: p.until });
     await this.save();
     if (this.data.root) await this.open(this.data.root).catch(e => { this.trouble = 'No encuentro el disco: ' + this.data.root; });
-    this.hub = new Hub({ bridge: this.bridge, room: this.data.room, key: this.data.key, take: (l, b) => this.take(l, b), left: l => this.left(l), changed: () => this.changed?.() });
+    this.sits = room => new Hub({ bridge: this.bridge, room, key: this.data.key, take: (l, b) => this.take(l, b), left: l => this.left(l), changed: () => this.changed?.(), lines: this.hub?.lines });
+    this.hub = this.sits(this.data.room); this.rooms();
     this.watch = setInterval(() => { this.sweep(); this.tidy(); if (!this.disk && this.data.root) this.open(this.data.root).catch(() => {}); }, 30000);
   }
-  async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
+  async stop() { clearInterval(this.watch); this.eye?.stop(); this.faces?.stop(); this.brain?.sleep(); this.halls?.forEach(h => h.stop()); this.hub?.stop(); for (const p of this.puts.values()) await p.put.stop(); }
   save() { return this.saving = (this.saving || Promise.resolve()).then(async () => { const t = this.file + '.nuevo'; await fsp.writeFile(t, JSON.stringify(this.data, null, 1), { mode: 0o600 }); await fsp.rename(t, this.file); }); }
   async open(root) { const d = new Disk(root); await d.ready(); this.disk = d; if (this.brain) { this.eye?.stop(); this.brain.root = () => d.real; this.eye = new Eye({ disk: d, home: this.home, cache: this.cache, tools: this.brain.tools, brain: this.brain, busy: this.busy, faces: this.faces ||= new Faces(), people: () => this.known() }); this.days ||= new Days(this, SHARED); this.eye.onseen = c => this.days.seen(c).catch(e => console.error('día', e.message)); this.finder = new Finder(this.eye, this.brain, () => this.data.users); this.eye.start(); } this.trouble = ''; if (this.data.root !== d.root) { this.data.root = d.root; await this.save(); } await fsp.mkdir(path.join(d.real, SHARED), { recursive: true }); for (const u of this.data.users) if (u.folder) await fsp.mkdir(path.join(d.real, u.folder), { recursive: true }); }
   /** Who already came in stays in, also when this program starts again: only a mark of the key is kept, never the key. */
@@ -58,9 +59,14 @@ export class Cloud {
   }
 
   // ---- guests
+  /** Their rooms are open only while there is an invitation. */
+  rooms() {
+    const any = (this.data.visits || []).some(v => v.until > Date.now()); if (any && !this.halls) this.halls = guestRooms(this.data.room).map(this.sits);
+    if (!any && this.halls) { const h = this.halls; this.halls = null; setTimeout(() => h.forEach(x => x.stop()), 800); }
+  }
   async visit(hours) {
     if (!this.disk) throw new Fail('Primero elige la carpeta en el PC.'); const h = [1, 2, 4, 12, 24].includes(Number(hours)) ? Number(hours) : 2, c = code(16), until = Date.now() + h * 3600e3;
-    this.data.visits = (this.data.visits || []).filter(v => v.until > Date.now()).slice(-9); this.data.visits.push({ id: GUEST + code(10), h: sha(c), until }); await this.save(); this.say(`Invitación para ver Compartida durante ${h === 1 ? '1 hora' : h + ' horas'}`);
+    this.data.visits = (this.data.visits || []).filter(v => v.until > Date.now()).slice(-9); this.data.visits.push({ id: GUEST + code(10), h: sha(c), until }); await this.save(); this.rooms(); this.say(`Invitación para ver Compartida durante ${h === 1 ? '1 hora' : h + ' horas'}`);
     return { link: `${this.link}.v-${c}`, until };
   }
   /** The time is counted here, never on the phone. */
@@ -70,7 +76,7 @@ export class Cloud {
   }
   async endVisits() { this.data.visits = []; await this.save(); this.sweep(); this.say('Se ha cerrado el acceso de los invitados'); }
   /** Whoever is still inside when the time is over goes out, also in the middle of a video. */
-  sweep() { for (const l of this.hub?.lines.values() || []) if (String(l.state.user || '')[0] === GUEST && !this.user(l.state.user)) { l.send(json({ op: 'out', ended: true, why: 'La invitación ha terminado.' })); this.left(l); l.state = {}; setTimeout(() => { l.drop(); l.unlane(); }, 400); } }
+  sweep() { for (const l of this.hub?.lines.values() || []) if (String(l.state.user || '')[0] === GUEST && !this.user(l.state.user)) { l.send(json({ op: 'out', ended: true, why: 'La invitación ha terminado.' })); this.left(l); l.state = {}; setTimeout(() => { l.drop(); l.unlane(); }, 400); } if (this.hub) this.rooms(); }
 
   // ---- people
   /** `sure`: shown in person, so whoever uses it comes in at once. */

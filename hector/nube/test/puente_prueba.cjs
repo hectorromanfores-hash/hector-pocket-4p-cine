@@ -1,0 +1,5 @@
+const {WebSocketServer}=require('ws');const rooms=new Map();let c=0;
+const tag=(n,w,b)=>{const x=Buffer.from(n);return Buffer.concat([Buffer.from([x.length]),x,Buffer.from([w]),b||Buffer.alloc(0)])};
+new WebSocketServer({port:8787,maxPayload:1e8}).on('connection',(w,q)=>{const u=new URL(q.url,'http://x'),k=u.pathname,r=rooms.get(k)||{d:null,m:new Map()};rooms.set(k,r);const dir=u.searchParams.get('r')==='dir';
+if(dir){r.d&&r.d.close();r.d=w;for(const [n,m] of r.m){w.send(tag(n,1));m.send('dir')}w.on('message',(d,bin)=>{if(!bin){w.send('pong');return}const n=d[0],t=d.subarray(1,1+n).toString(),b=d.subarray(1+n),m=r.m.get(t);if(m)b.length?m.send(b):m.close()});w.on('close',()=>{if(r.d===w){r.d=null;for(const m of r.m.values())m.send('nobody')}})}
+else{if(r.m.size>=12){w.terminate();return}const n='p'+(++c);r.m.set(n,w);if(r.d){r.d.send(tag(n,1));w.send('dir')}else w.send('nobody');w.on('message',(d,bin)=>{if(bin)r.d&&r.d.send(tag(n,2,d));else w.send('pong')});w.on('close',()=>{r.m.delete(n);r.d&&r.d.send(tag(n,0))})}});

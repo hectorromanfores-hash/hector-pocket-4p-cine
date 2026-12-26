@@ -13,6 +13,8 @@ export const json = o => Buffer.concat([Buffer.from([1]), Buffer.from(JSON.strin
 export function piece(id, at, bytes) { const h = Buffer.alloc(13); h[0] = 10; h.writeUInt32BE(id, 1); h.writeDoubleBE(at, 5); return Buffer.concat([h, bytes]); }
 export const mark = pub => crypto.createHash('sha256').update(pub).digest().subarray(0, 16).toString('base64url');
 
+/** The bridge lets a dozen phones into each room: guests have rooms of their own, so that they never leave the owner out. */
+export const guestRooms = room => [1, 2, 3].map(n => crypto.createHash('sha256').update(`${room}-${n}`).digest('hex').slice(0, 24));
 export function newKey() { const e = crypto.createECDH('prime256v1'); e.generateKeys(); return e.getPrivateKey('base64url'); }
 
 /** One phone. `take(body)` gets each opened message; `send(body)` answers by the best way there is. */
@@ -67,8 +69,8 @@ class Line {
 
 /** This PC's place on the bridge. It stays there all the time; the bridge answers «ping» by itself. */
 export class Hub {
-  constructor({ bridge, room, key, take, left = () => {}, changed = () => {} }) {
-    Object.assign(this, { bridge, room, take, left, changed }); this.lines = new Map(); this.on = false;
+  constructor({ bridge, room, key, take, left = () => {}, changed = () => {}, lines = new Map() }) {
+    Object.assign(this, { bridge, room, take, left, changed }); this.lines = lines; this.on = false;
     this.ecdh = crypto.createECDH('prime256v1'); this.ecdh.setPrivateKey(Buffer.from(key, 'base64url')); this.pub = this.ecdh.getPublicKey();
     this.dead = false; this.sit(); this.beat = setInterval(() => this.pulse(), 20000);
   }
@@ -81,15 +83,16 @@ export class Hub {
       const n = d[0], name = d.subarray(1, 1 + n).toString(), what = d[1 + n], body = d.subarray(2 + n);
       if (what === 0) return this.gone(name);
       let l = this.lines.get(name);
-      if (what === 1 || !l) { if (l) this.gone(name); if (this.lines.size > 40) return; l = new Line(this, name); this.lines.set(name, l); }
+      if (what === 1 || !l) { if (l) this.gone(name); if (this.lines.size > 60) return; l = new Line(this, name); this.lines.set(name, l); }
       if (what === 2) l.heard(Buffer.from(body));
     });
-    const again = () => { if (ws !== this.ws) return; this.ws = null; this.on = false; [...this.lines.keys()].forEach(k => this.gone(k)); this.changed(); if (!this.dead) setTimeout(() => this.sit(), 3000); };
+    const again = () => { if (ws !== this.ws) return; this.ws = null; this.on = false; this.empty(); this.changed(); if (!this.dead) setTimeout(() => this.sit(), 3000); };
     ws.on('close', again); ws.on('error', () => ws.terminate());
   }
   pulse() { const ws = this.ws; if (!ws) return; if (Date.now() - ws.last > 50000) ws.terminate(); else if (ws.readyState === 1) ws.send('ping'); }
   post(name, b) { if (this.ws?.readyState === 1) { const n = te.encode(name); this.ws.send(Buffer.concat([Buffer.from([n.length]), n, b])); } }
-  gone(name) { const l = this.lines.get(name); if (!l) return; this.lines.delete(name); l.drop(); l.unlane(); this.left(l); }
-  stop() { this.dead = true; clearInterval(this.beat); [...this.lines.keys()].forEach(k => this.gone(k)); this.ws?.close(); }
+  empty() { for (const [k, l] of [...this.lines]) if (l.hub === this) this.gone(k); }
+  gone(name) { const l = this.lines.get(name); if (!l || l.hub !== this) return; this.lines.delete(name); l.drop(); l.unlane(); this.left(l); }
+  stop() { this.dead = true; clearInterval(this.beat); this.empty(); this.ws?.close(); }
 }
 export const read = b => JSON.parse(td.decode(b.subarray(1)));

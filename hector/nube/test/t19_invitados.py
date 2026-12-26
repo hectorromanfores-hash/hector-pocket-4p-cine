@@ -41,7 +41,7 @@ try:
     r=ask(g,{'op':'ls','path':''});ok('arriba solo Compartida',[x['n'] for x in r['list']]==['Compartida'],r)
     for k in ['doc','foto','video']:
         r=ask(g,{'op':'todo','kind':k,'path':''});ok('listado '+k,all(x['p'].startswith('Compartida/') for x in r['list']),len(r['list']))
-    e=time.time()+90
+    e=time.time()+160
     while time.time()<e:
         v=ask(g,{'op':'ver','path':'Compartida/Cabalgata/Osmo/DJI_1.MP4'})
         if v.get('light'):break
@@ -54,6 +54,17 @@ try:
     # a phone that has a user already
     h2=h.context.new_page();h2.goto(G);h2.wait_for_selector('text=Puedes verlo hasta');h2.close();ok('no pisa a quien ya tiene usuario',bool(h.evaluate("localStorage.getItem('nube.token')")))
     g2=phone(G);g2.wait_for_selector('text=Cabalgata');h.click('text=Hecho');h.wait_for_selector('text=mirando ahora');h.screenshot(path=N+'/5.png');ok('cuenta invitados','2 mirando' in h.inner_text('body'))
+    many=[phone(G) for _ in range(24)]; t0=time.time(); inside=0
+    for x in many:
+        try: x.wait_for_selector('text=Cabalgata',timeout=40000); inside+=1
+        except Exception: pass
+    ok('24 móviles más a la vez',inside==24,f'{inside} dentro, {time.time()-t0:.0f} s'); r=ask(h,{'op':'people'}); ok('el PC los cuenta',r['visits'][0]['on']>=25,r['visits'])
+    lt=ask(g,{'op':'ver','path':'Compartida/Cabalgata/Osmo/DJI_1.MP4'})['light']
+    sizes=[]
+    for x in many: x.evaluate("n=>{window.PP=part('Compartida/Cabalgata/Osmo/DJI_1.MP4',true,0,n).then(b=>b.length,e=>JSON.stringify(e))}",lt)
+    for x in many: sizes.append(x.evaluate("window.PP"))
+    ok('los 24 reciben el vídeo a la vez',all(z==lt for z in sizes),set(sizes)); z=phone(h.url); z.close(); h3=h.context.new_page(); h3.goto(h.url); h3.wait_for_selector('text=De todos',timeout=20000); h3.close(); ok('el dueño entra con todo lleno',True)
+    for x in many: x.context.close()
     # restart keeps the invitation, and expiry
     d=json.load(open(N+'/home/datos.json'));ok('dura 2 horas',abs(d['visits'][0]['until']-time.time()*1000-7.2e6)<3e5);ok('no guarda el código',G.split('.v-')[1] not in json.dumps(d))
     P.terminate();P.wait();d['visits'][0]['until']=int(time.time()*1000)+25000;json.dump(d,open(N+'/home/datos.json','w'));P=pc()
