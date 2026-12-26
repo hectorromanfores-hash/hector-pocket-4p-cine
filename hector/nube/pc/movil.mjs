@@ -107,7 +107,7 @@ if ([IO.File]::Exists($counts)) { foreach ($l in [IO.File]::ReadAllLines($counts
 function Listed($folder, [string]$rel) {
   $was = -1; $best = @(); $saw = @()
   for ($i = 0; $i -lt 6; $i++) {
-    $l = @($folder.GetFolder.Items()); $ok = @($l | Where-Object { [string]$_.Name }); $blank = $l.Count - $ok.Count; $saw += [string]$l.Count + $(if ($blank) { '-' + $blank } else { '' })
+    $l = @($folder.GetFolder.Items()); $ok = @($l | Where-Object { [string]$_.Name -or [long](Prop $_ 'System.Size') -gt 0 }); $blank = $l.Count - $ok.Count; $saw += [string]$l.Count + $(if ($blank) { '-' + $blank } else { '' })
     if ($ok.Count -gt $best.Count) { $best = $ok }
     if ($blank -eq 0 -and $l.Count -gt 0 -and $l.Count -eq $was -and $l.Count -ge [int]$most[$rel]) { $doubt.Remove($rel); break }
     $was = $l.Count; $doubt[$rel] = $saw -join ' '; Start-Sleep -Milliseconds $(if ($i) { 4000 } else { 300 })
@@ -124,6 +124,7 @@ function Walk($folder, [string]$rel) {
     Alive
     if ($it.IsFolder) { $d = $(if ($rel) { $rel + '\' + (Clean $it.Name) } else { Clean $it.Name }); if (-not $whole -and $full[$d]) { continue }; Walk $it $d; continue }
     $files++; $script:seen++; $name = NameOf $it
+    if (-not $name -and [long](Prop $it 'System.Size') -gt 0) { $name = 'sin nombre.bin' }
     if (-not $name) {
       $key = $rel + '\?' + ([string]$it.Path).Split('\')[-1]; if ($gone[$key]) { continue }
       Say @{ op = 'mal'; dir = $rel; why = 'sin nombre: ' + ((@([string]$it.Name, [string]$it.Type, [string]$it.Size) + @('System.Size', 'System.ItemType', 'System.FileName', 'System.ContentType', 'System.Kind', 'System.DateCreated' | ForEach-Object { [string](Prop $it $_) })) -join '|') }
@@ -199,7 +200,7 @@ export class Phone {
     p.on('error', e => { this.errs.push('powershell ' + e.message); }); p.on('close', c => { if (this.proc === p) this.proc = null; if (c === 7) this.round = (this.round || 0) + 1; if (c !== 0) { this.fails = c === 6 ? 0 : (this.fails || 0) + 1; this.wait = Date.now() + (c === 7 ? (this.round > 3 ? 300e3 : 60e3) : c === 6 || this.good ? 8e3 : Math.min(600e3, 60e3 * this.fails)); this.good = false; this.s.salidas = { ...this.s.salidas, [c]: (this.s.salidas?.[c] || 0) + 1 }; } if (err) this.errs.push(`sale ${c}: ${err}`); if (this.s.lleno) this.over = true; if (this.over) this.on = false; this.tell(); });
   }
   /** Another round from the start: what is kept stays, but every folder is looked at again. */
-  fresh(j) { const f = path.join(this.dir, 'ronda-' + j.ronda); if (!j.ronda || fs.existsSync(f)) return; fs.mkdirSync(this.dir, { recursive: true }); for (const x of ['hechas.txt', 'bloquean.txt']) fs.rmSync(path.join(this.dir, x), { force: true }); fs.writeFileSync(path.join(this.dir, 'cuentas.txt'), Object.entries(j.cuentas || {}).map(([k, v]) => k + '\t' + v + '\r\n').join('')); fs.writeFileSync(f, ''); }
+  fresh(j) { const f = path.join(this.dir, 'ronda-' + j.ronda); if (!j.ronda || fs.existsSync(f)) return; fs.mkdirSync(this.dir, { recursive: true }); for (const x of j.sigue ? ['bloquean.txt'] : ['hechas.txt', 'bloquean.txt']) fs.rmSync(path.join(this.dir, x), { force: true }); fs.writeFileSync(path.join(this.dir, 'cuentas.txt'), Object.entries(j.cuentas || {}).map(([k, v]) => k + '\t' + v + '\r\n').join('')); fs.writeFileSync(f, ''); }
   /** Once: only the first lines of what was noted are to be believed. */
   firm(j) { const f = path.join(this.dir, 'firmes'); if (!j.firmes || fs.existsSync(f)) return []; fs.writeFileSync(f, String(j.firmes)); return ['-Firm', String(j.firmes)]; }
   hear(m) {
