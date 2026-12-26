@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.4.23';
+const MINE = '1.4.24';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -63,7 +63,8 @@ function look(r) {
 }
 
 // ---- coming in
-/** Somebody invited for a while: nothing of it stays on their phone. */
+/** Somebody invited for a while. The phone keeps only a number of its own, so that the PC knows when it came in. */
+let myKey = ''; const guestKey = () => { myKey ||= mem.get('invitado') || up(crypto.getRandomValues(new Uint8Array(18))); mem.set('invitado', myKey); return myKey; };
 function ended() { state = 'out'; seen = 'end'; me = null; items = []; minis.clear(); document.querySelectorAll('dialog').forEach(d => d.close()); if (line) { line.stop(); line = null; } status(); page(box(el('h1', {}, 'La invitación ha terminado'), el('p', {}, 'Si quieres seguir viéndolo, pide otro código.'))); }
 const hour = t => new Date(t).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 function use(l) { link = l; me = null; state = 'wait'; seen = ''; if (!l.guest) mem.set('link', `${l.room}.${l.mark}`); if (line) { line.stop(); line = null; } }
@@ -81,7 +82,7 @@ async function heard(what, m) {
   if (what === 'wrong') { page(box(el('h1', {}, 'Este enlace no es de este PC'), el('p', {}, 'Pide uno nuevo.'))); return; }
   if (what === 'off' || what === 'down') { status(); if (!sending || !seen) away(what === 'off'); return; }
   if (what === 'way') return status();
-  if (what === 'up' && link.guest) { try { const r = await line.ask({ op: 'visita', code: link.code }); renew(r.v); arrived(r); } catch (e) { if (e.no) ended(); } return; }
+  if (what === 'up' && link.guest) { try { const r = await line.ask({ op: 'visita', code: link.code, key: guestKey() }); renew(r.v); arrived(r); } catch (e) { if (e.no) ended(); } return; }
   if (what === 'up') { try { const r = await line.ask({ op: 'hi', token: mem.get('token') || undefined, pass }); renew(r.v); arrived(r); } catch (e) { /* it calls again */ } return; }
   if (m.op === 'me') arrived(m); else if (m.op === 'asks') { asked = m.asks || []; if (seen === 'files') files(); else if (seen === 'people') people(); } else if (m.op === 'out') { if (link.guest) return ended(); note(m.why, true); arrived({ out: true }); }
 }
@@ -255,7 +256,7 @@ const ROLES = { dueño: 'Dueño', acceso: 'Ve todas las carpetas', equipo: 'Su c
 async function people() {
   seen = 'people'; let list = [], mine = '', disk = null, visits = []; try { const r = await line.ask({ op: 'people' }); visits = r.visits || []; list = r.people; mine = r.me; disk = r.disk; } catch (e) { return note(why(e), true); }
   if (seen !== 'people') return;
-  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), disk && box(el('b', {}, `Quedan ${size(disk.free)} de ${size(disk.all)}`), el('progress', { max: disk.all, value: disk.all - disk.free, 'aria-label': 'Espacio ocupado del disco' }), disk.free < 20e9 && el('p', { class: 'bad' }, 'Queda poco sitio. Borra algo y vacía la papelera, o pon otro disco.')), big('Enseñar un QR para mirar', guests), big('Añadir persona', add, 'dim'), visits.length ? box(el('b', {}, 'Invitados que solo miran'), ...visits.map(v => el('p', { class: 'soft' }, `Hasta las ${hour(v.until)} · ${v.on === 1 ? '1 mirando ahora' : v.on + ' mirando ahora'}`)), el('button', { class: 'chip red', onclick: () => confirm('¿Cerrar ya el acceso de los invitados?') && act('cierra') }, 'Cerrar el acceso ya')) : null, me.vapid && 'PushManager' in window ? el('button', { class: 'link', onclick: me.push ? pushOff : pushOn }, me.push ? 'Avisos activados. Quitar' : 'Activar avisos en este ' + device) : null, me.boss && el('button', { class: 'big dim', onclick: trash }, 'Papelera'),
+  page(el('header', { class: 'bar' }, el('nav', {}, el('button', { onclick: () => open(cur) }, '‹ Volver')), el('b', {}, 'Personas')), disk && box(el('b', {}, `Quedan ${size(disk.free)} de ${size(disk.all)}`), el('progress', { max: disk.all, value: disk.all - disk.free, 'aria-label': 'Espacio ocupado del disco' }), disk.free < 20e9 && el('p', { class: 'bad' }, 'Queda poco sitio. Borra algo y vacía la papelera, o pon otro disco.')), big('Enseñar un QR para mirar', guests), big('Añadir persona', add, 'dim'), visits.length ? box(el('b', {}, 'Invitados que solo miran'), ...visits.map(v => el('p', { class: 'soft' }, `${v.until > Date.now() ? 'Se puede entrar hasta las ' + hour(v.until) : 'Ya no entra nadie nuevo. El último acaba a las ' + hour(v.last)} · ${v.on === 1 ? '1 mirando ahora' : v.on + ' mirando ahora'}`)), el('button', { class: 'chip red', onclick: () => confirm('¿Cerrar ya el acceso de los invitados?') && act('cierra') }, 'Cerrar el acceso ya')) : null, me.vapid && 'PushManager' in window ? el('button', { class: 'link', onclick: me.push ? pushOff : pushOn }, me.push ? 'Avisos activados. Quitar' : 'Activar avisos en este ' + device) : null, me.boss && el('button', { class: 'big dim', onclick: trash }, 'Papelera'),
     el('div', { class: 'list' }, ...list.map(p => el('div', { class: 'item who' }, el('i', { class: p.on ? 'on' : 'off' }), el('span', {}, el('b', {}, p.name), el('small', {}, ROLES[p.role] + (p.devices.length ? ' · ' + p.devices.join(', ') : '')), el('small', {}, `Ocupa ${size(p.used || 0)}${p.limit ? ' de ' + size(p.limit) : ''}`), p.limit ? el('progress', { max: p.limit, value: Math.min(p.used, p.limit), 'aria-label': 'Espacio usado' }) : null),
       p.role !== 'dueño' && el('select', { 'aria-label': `Límite de ${p.name}`, onchange: e => act('limit', { id: p.id, gb: +e.target.value }) }, ...[...new Set([0, 5, 10, 25, 50, 100, 250, 500, 1000, Math.round((p.limit || 0) / 1e9)])].sort((a, b) => a - b).map(g => el('option', { value: g, selected: g * 1e9 === (p.limit || 0) }, g ? `Límite: ${size(g * 1e9)}` : 'Sin límite'))),
       p.id !== mine && p.role !== 'dueño' && el('button', { class: 'chip', onclick: () => act('role', { id: p.id, role: p.role === 'acceso' ? 'equipo' : 'acceso' }) }, p.role === 'acceso' ? 'Solo lo suyo' : 'Dar acceso a todo'),
@@ -267,9 +268,9 @@ function guests() {
   seen = 'add'; const go = async hours => {
     let r; try { r = await line.ask({ op: 'convida', hours }); } catch (e) { return note(why(e), true); }
     const q = qrcode(0, 'M'); q.addData(r.link); q.make(); const c = el('div', { class: 'qr' }); c.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-    page(box(el('h1', {}, 'Que lo enfoquen con su cámara'), c, el('p', {}, `Vale para todos los que lo enfoquen, hasta las ${hour(r.until)}. Después ya no se puede entrar.`), el('p', { class: 'soft' }, 'Solo pueden mirar lo de Compartida.'), el('button', { class: 'link', onclick: async () => { try { if (navigator.share) await navigator.share({ url: r.link }); else { await navigator.clipboard.writeText(r.link); note('Enlace copiado.'); } } catch (e) { if (e.name !== 'AbortError') note('No se ha podido compartir.', true); } } }, 'Mandar el enlace')), big('Hecho', people));
+    page(box(el('h1', {}, 'Que lo enfoquen con su cámara'), c, el('p', {}, `Cada uno puede mirar ${r.hours === 1 ? '1 hora' : r.hours + ' horas'} desde que entra. Se puede entrar hasta las ${hour(r.until)}.`), el('p', { class: 'soft' }, 'Solo pueden mirar lo de Compartida.'), el('button', { class: 'link', onclick: async () => { try { if (navigator.share) await navigator.share({ url: r.link }); else { await navigator.clipboard.writeText(r.link); note('Enlace copiado.'); } } catch (e) { if (e.name !== 'AbortError') note('No se ha podido compartir.', true); } } }, 'Mandar el enlace')), big('Hecho', people));
   };
-  page(box(el('h1', {}, '¿Cuánto tiempo pueden mirar?'), el('p', {}, 'Sin usuario ni contraseña. Verán todo lo que haya en Compartida.')), big('2 horas', () => go(2)), big('1 hora', () => go(1), 'dim'), big('4 horas', () => go(4), 'dim'), el('button', { class: 'link', onclick: people }, 'Volver'));
+  page(box(el('h1', {}, '¿Cuánto tiempo puede mirar cada uno?'), el('p', {}, 'Cuenta desde que entra. Sin usuario ni contraseña. Verán todo lo que haya en Compartida.')), big('2 horas', () => go(2)), big('1 hora', () => go(1), 'dim'), big('4 horas', () => go(4), 'dim'), el('button', { class: 'link', onclick: people }, 'Volver'));
 }
 function add() {
   seen = 'add'; const make = async (role, sure) => {

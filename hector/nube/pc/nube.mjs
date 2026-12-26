@@ -18,7 +18,7 @@ const sha = t => crypto.createHash('sha256').update(String(t)).digest('base64url
 const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const text = (t, n = 60) => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
 export const PAGE = process.env.NUBE_PAGE || 'https://hectorromanfores-hash.github.io/hector-pocket-4p-cine/nube/';
-export const VERSION = '1.4.23';
+export const VERSION = '1.4.24';
 /** Everybody's folder. */
 const SHARED = 'Compartida';
 /** Through the bridge only what is reasonable; bigger things need the direct way. */
@@ -55,24 +55,29 @@ export class Cloud {
   get link() { return `${PAGE}#${this.data.room}.${mark(this.hub.pub)}`; }
   user(id) {
     if (String(id || '')[0] !== GUEST) return this.data.users.find(u => u.id === id);
-    const v = (this.data.visits || []).find(x => x.id === id && x.until > Date.now()); return v && { id, name: 'Invitado', role: 'invitado', folder: SHARED, devices: [], guest: v.until };
+    const [who, k] = id.split('/'), v = (this.data.visits || []).find(x => x.id === who), until = v?.in?.[k]; return until > Date.now() ? { id, name: 'Invitado', role: 'invitado', folder: SHARED, devices: [], guest: until } : undefined;
   }
 
   // ---- guests
+  /** An invitation lets people in for some hours, and each one looks for that long from the moment of coming in. */
+  ending(v) { return Math.max(v.until, ...Object.values(v.in || {})); }
   /** Their rooms are open only while there is an invitation. */
   rooms() {
-    const any = (this.data.visits || []).some(v => v.until > Date.now()); if (any && !this.halls) this.halls = guestRooms(this.data.room).map(this.sits);
+    const any = (this.data.visits || []).some(v => this.ending(v) > Date.now()); if (any && !this.halls) this.halls = guestRooms(this.data.room).map(this.sits);
     if (!any && this.halls) { const h = this.halls; this.halls = null; setTimeout(() => h.forEach(x => x.stop()), 800); }
   }
   async visit(hours) {
     if (!this.disk) throw new Fail('Primero elige la carpeta en el PC.'); const h = [1, 2, 4, 12, 24].includes(Number(hours)) ? Number(hours) : 2, c = code(16), until = Date.now() + h * 3600e3;
-    this.data.visits = (this.data.visits || []).filter(v => v.until > Date.now()).slice(-9); this.data.visits.push({ id: GUEST + code(10), h: sha(c), until }); await this.save(); this.rooms(); this.say(`Invitación para ver Compartida durante ${h === 1 ? '1 hora' : h + ' horas'}`);
-    return { link: `${this.link}.v-${c}`, until };
+    this.data.visits = (this.data.visits || []).filter(v => this.ending(v) > Date.now()).slice(-9); this.data.visits.push({ id: GUEST + code(10), h: sha(c), hours: h, until, in: {} }); await this.save(); this.rooms(); this.say(`Invitación para ver Compartida: ${h === 1 ? '1 hora' : h + ' horas'} para cada uno`);
+    return { link: `${this.link}.v-${c}`, until, hours: h };
   }
-  /** The time is counted here, never on the phone. */
-  look(m, l) {
-    const v = (this.data.visits || []).find(x => x.until > Date.now() && same(x.h, sha(m.code))); if (!v) return { out: true, ended: true };
-    if (l.state.user !== v.id) { this.left(l); l.state = { user: v.id, device: GUEST + code(10) }; } return this.me(this.user(v.id));
+  /** The time is counted here, never on the phone, which only says who it is: coming back does not begin it again. */
+  async look(m, l) {
+    const v = (this.data.visits || []).find(x => same(x.h, sha(m.code))), now = Date.now(), out = { out: true, ended: true }; if (!v) return out;
+    const k = sha(m.key ? text(m.key, 64) : code(20)).slice(0, 16), all = v.in ||= {};
+    if (!Object.hasOwn(all, k)) { if (v.until <= now || Object.keys(all).length >= 300) return out; all[k] = now + (v.hours || 2) * 3600e3; await this.save(); }
+    if (all[k] <= now) return out;
+    const id = v.id + '/' + k; if (l.state.user !== id) { this.left(l); l.state = { user: id, device: GUEST + code(10) }; } return this.me(this.user(id));
   }
   async endVisits() { this.data.visits = []; await this.save(); this.sweep(); this.say('Se ha cerrado el acceso de los invitados'); }
   /** Whoever is still inside when the time is over goes out, also in the middle of a video. */
@@ -156,7 +161,7 @@ export class Cloud {
     return { out: true };
   }
   asks() { return [...this.pending].map(([id, p]) => { const u = this.user(p.user), d = u?.devices.find(x => x.id === id); return d && { id, name: u.name, device: d.name }; }).filter(Boolean); }
-  visits() { const on = [...this.hub.lines.values()].map(l => l.state.user); return (this.data.visits || []).filter(v => v.until > Date.now()).map(v => ({ until: v.until, on: on.filter(x => x === v.id).length })); }
+  visits() { const on = [...this.hub.lines.values()].map(l => String(l.state.user || '').split('/')[0]); return (this.data.visits || []).filter(v => this.ending(v) > Date.now()).map(v => ({ until: v.until, last: this.ending(v), on: on.filter(x => x === v.id).length })); }
   /** The owner says yes or no to a device. */
   async answer(id, yes) {
     const p = this.pending.get(id); if (!p) return; this.pending.delete(id);
@@ -198,7 +203,7 @@ export class Cloud {
   async does(l, m) {
     switch (m.op) {
       case 'hi': return { ...(m.token ? await this.token(m, l) : { out: true }), v: VERSION };
-      case 'visita': return { ...this.look(m, l), v: VERSION };
+      case 'visita': return { ...await this.look(m, l), v: VERSION };
       case 'join': return this.join(m, l);
       case 'login': return this.login(m, l);
       case 'face': return this.face(m, l);
