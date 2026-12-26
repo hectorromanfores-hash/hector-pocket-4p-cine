@@ -132,8 +132,10 @@ function Walk($folder, [string]$rel) {
     }
     if ($here[$name]) { $here[$name]++; $name = [IO.Path]::GetFileNameWithoutExtension($name) + ' (' + $here[$name] + ')' + [IO.Path]::GetExtension($name) } else { $here[$name] = 1 }
     $key = $rel + '\' + $name; if ($gone[$key]) { continue }
-    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) { continue } }
-    try { Bring $it $rel $name; $script:new++ } catch {
+    if ($done[$key]) { $o = New-Object IO.FileInfo (Join-Path $To $key); if ($o.Exists -and $o.Length -eq [long]$done[$key][1]) {
+      if (-not $whole) { continue }; $there[$key] = 1; $z = [long](Prop $it 'System.Size'); if ($z -eq $o.Length) { $script:same++; continue }; if ($z -le 0) { $script:unsized++; continue }
+      Say @{ op = 'mal'; dir = $rel; why = 'otro tamano: ' + $z + ' en el movil, ' + $o.Length + ' aqui; se copia otra vez' } } }
+    try { Bring $it $rel $name; $script:new++; $there[$key] = 1 } catch {
       $m = $_.Exception.Message; if ($m -match 'LLENO') { Say @{ op = 'lleno' }; exit 3 }
       # This one could not come: it is set aside, and the line to the phone is opened anew, for after a failure it may answer out of step.
       [IO.File]::AppendAllText($stuck, $key + [Environment]::NewLine); Say @{ op = 'mal'; dir = $rel; ext = [IO.Path]::GetExtension($name); why = $m }
@@ -163,7 +165,7 @@ if ($Copy) {
 if (-not $root) { Say @{ op = 'sin' }; exit 5 }
 if (-not (Beat $root)) { Say @{ op = 'latido'; ok = $false }; exit 5 }
 Say @{ op = 'latido'; ok = $true; done = $done.Count }
-$fresh = $false
+$fresh = $false; $there = @{}; $script:same = 0; $script:unsized = 0
 foreach ($whole in $false, $true) {
   $script:seen = 0; $script:new = 0
   try { Walk $root '' } catch { Say @{ op = 'mal'; why = $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber }; exit 5 }
@@ -171,6 +173,11 @@ foreach ($whole in $false, $true) {
   Say @{ op = 'fin-vuelta'; entera = $whole; seen = $script:seen; new = $script:new; gone = $gone.Count; folders = $full.Count }
 }
 if ($doubt.Count) { Say @{ op = 'dudas'; dirs = $doubt; files = $done.Count }; if ($Round -eq 3 -or ($fresh -and $Round -gt 3)) { Second }; exit 7 }
+$pics = @{}; $vids = @{}; $sha = @{}; $over = 0; $overBytes = 0; $only = 0
+foreach ($k in $there.Keys) { $sha[$done[$k][2]] = 1; $b = [regex]::Replace([regex]::Replace($k, '\.[^.]+$', ''), 'IMG_E(\d+)$', 'IMG_$1'); if ($k -match '\.(jpe?g|heic|png|dng|webp|gif)$') { $pics[$b] = 1 } elseif ($k -match '\.(mov|mp4|m4v)$') { $vids[$b] = 1 } }
+$film = @($vids.Keys | Where-Object { -not $pics[$_] }).Count
+foreach ($k in $done.Keys) { if (-not $there[$k]) { $over++; $overBytes += [long]$done[$k][1]; if (-not $sha[$done[$k][2]]) { $only++ } } }
+Say @{ op = 'cotejo'; enMovil = $there.Count; iguales = $script:same; sinTamano = $script:unsized; fotos = $pics.Count; videos = $film; sobran = $over; sobranBytes = $overBytes; sobranUnicos = $only }
 [IO.File]::WriteAllLines((Join-Path $Book 'faltan.txt'), [string[]]@($gone.Keys)); $why = @{}; foreach ($k in $gone.Keys) { $why[$k.Split('\')[0]]++ }
 $all = 0; foreach ($r in $done.Values) { $all += [long]$r[1] }
 $kinds = @{}; $sums = @{}; $rep = 0; $repBytes = 0
