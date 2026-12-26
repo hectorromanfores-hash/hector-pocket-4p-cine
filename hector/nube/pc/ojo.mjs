@@ -110,6 +110,8 @@ export class Eye {
     const seek = x => work(`visto=0 and ${x}info=1 and mini>0`, 'Aprendiendo', c => this.learn(c)), whose = x => work(`caras=0 and mini=1 and tipo in (${x})`, 'Buscando caras', c => this.meet(c)), can = quiet && this.brain.can, known = quiet && this.faces?.can && this.people().length;
     // The faces are looked for beside the rest, on the processor: what is seen goes on the card and need not wait.
     if (known && !this.lane) { this.lane = (async () => (await whose("'video'")) || (await whose("'foto','video'")))().catch(e => { console.error('caras', e.message); }).finally(() => { this.lane = null; }); }
+    // What is everybody's is opened by many, on their phones: its light copies do not wait for the assistant.
+    if (quiet && await work("ruta like 'Compartida/%' and ligero=0 and info=1 and tipo='video'", 'Copia ligera', c => this.copy(c))) return true;
     if (can && (await seek("tipo='video' and ") || await seek(''))) return true;
     if (this.lane && await this.lane) return true;
     if (quiet && await work("ligero=0 and info=1 and tipo='video'", 'Copia ligera', c => this.copy(c))) return true;
