@@ -11,7 +11,7 @@ window.NubeLine = function (bridge, room, mark, on) {
     if (dead || ws) return; const mine = ++turn; ready = false; outN = 0; inN = -1; seal = open = Promise.resolve();
     const pair = await S.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']), pub = new Uint8Array(await S.exportKey('raw', pair.publicKey));
     if (dead || mine !== turn || ws) return;
-    const w = ws = new WebSocket(bridge + room + '?r=member&k=nube'); w.binaryType = 'arraybuffer'; heard = Date.now();
+    const w = ws = new WebSocket(bridge + (typeof room === 'function' ? room() : room) + '?r=member&k=nube'); w.binaryType = 'arraybuffer'; heard = Date.now();
     w.onmessage = e => {
       heard = Date.now(); if (w !== ws) return;
       if (typeof e.data === 'string') { if (e.data === 'dir') w.send(join(new Uint8Array([1]), pub)); if (e.data === 'nobody') cut('off'); return; }

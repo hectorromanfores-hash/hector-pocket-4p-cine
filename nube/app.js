@@ -1,7 +1,7 @@
 // HRF Nube on the phone: folders of the PC, and sending to them.
 const $ = s => document.querySelector(s), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a)) n.startsWith('on') ? e.addEventListener(n.slice(2), v) : v !== false && v != null && e.setAttribute(n, v === true ? '' : v); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const mem = { get: k => { try { return localStorage.getItem('nube.' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('nube.' + k) : localStorage.setItem('nube.' + k, v); } catch { /* private window */ } } };
-const MINE = '1.4.22';
+const MINE = '1.4.23';
 const BRIDGE = window.NUBE_BRIDGE || 'wss://hrf-puente.hectorromanfores.workers.dev/', BLOCK = 8 * 1024 * 1024;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = /Android/.test(navigator.userAgent);
 const icon = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -70,7 +70,12 @@ function use(l) { link = l; me = null; state = 'wait'; seen = ''; if (!l.guest) 
 function go() {
   if (!link) return paste();
   if (!link.guest && apple && !icon && !mem.get('noicon') && !mem.get('token')) return install();
-  if (!line) { state = 'wait'; away(); line = NubeLine(BRIDGE, link.room, link.mark, heard); }
+  if (!line) { state = 'wait'; away(); if (link.guest) return hall(link); line = NubeLine(BRIDGE, link.room, link.mark, heard); }
+}
+/** The rooms for guests, the same that the PC knows (pc/linea.mjs). A full one closes at once, and the next is tried. */
+async function hall(l) {
+  const r = await Promise.all([1, 2, 3].map(async n => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${l.room}-${n}`)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24)));
+  let i = Math.floor(Math.random() * 3); if (l === link && !line) line = NubeLine(BRIDGE, () => r[i++ % 3], l.mark, heard);
 }
 async function heard(what, m) {
   if (what === 'wrong') { page(box(el('h1', {}, 'Este enlace no es de este PC'), el('p', {}, 'Pide uno nuevo.'))); return; }
